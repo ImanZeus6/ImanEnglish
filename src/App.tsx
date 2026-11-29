@@ -1,237 +1,112 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ShadowingSection } from './components/ShadowingSection';
-import { FlashcardSection } from './components/FlashcardSection';
-import { SpeakingSection } from './components/SpeakingSection';
-import { OnlineSection } from './components/OnlineSection';
-import { BackupSection } from './components/BackupSection';
-import {
-  addCardToVault,
-  countByType,
-  importDelimitedText,
-  isCardOfflineReady,
-  loadAllCards,
-  restoreFromBackupJson,
-  updateCardReview,
-} from './data/vaultDb';
-import { useSpeech } from './hooks/useSpeech';
-import { CardType, ReviewRating, StudyCard, TabKey } from './types';
+import React, { useState } from 'react';
+import { Headphones, Layers, Mic, Radio, Database, Info } from 'lucide-react';
+import ShadowingSection from './components/ShadowingSection';
+import FlashcardSection from './components/FlashcardSection';
+import SpeakingSection from './components/SpeakingSection';
+import OnlineSection from './components/OnlineSection';
+import BackupSection from './components/BackupSection';
 
-export default function App() {
-  const [cards, setCards] = useState<StudyCard[]>([]);
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<TabKey>('shadowing');
-  const [speechRate, setSpeechRate] = useState<number>(0.95);
-  const [useUkVoice, setUseUkVoice] = useState<boolean>(false);
-  const [offlineOnlyMode, setOfflineOnlyMode] = useState<boolean>(false);
-  const [toast, setToast] = useState<string | null>(null);
+type TabType = 'shadowing' | 'anki' | 'speaking' | 'online' | 'backup';
 
-  const { speak, stop } = useSpeech(speechRate, useUkVoice);
-
-  useEffect(() => {
-    const initCards = async () => {
-      const data = loadAllCards();
-      setCards(data);
-      setIsLoaded(true);
-    };
-    initCards();
-  }, []);
-
-  const activeCards = useMemo(
-    () => (offlineOnlyMode ? cards.filter(isCardOfflineReady) : cards),
-    [cards, offlineOnlyMode]
-  );
-
-  const totalSentences = useMemo(() => countByType(activeCards, 'SENTENCE'), [activeCards]);
-  const totalVocab = useMemo(() => countByType(activeCards, 'VOCAB'), [activeCards]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  const notify = useCallback((msg: string) => {
-    setToast(msg);
-  }, []);
-
-  const handleTabChange = (tab: TabKey) => {
-    stop();
-    setSelectedTab(tab);
-  };
-
-  const handleRateCard = (cardId: number, rating: ReviewRating) => {
-    setCards((prev) => updateCardReview(prev, cardId, rating));
-    notify('وضعیت مرور کارت به‌روزرسانی شد.');
-  };
-
-  const handleSaveCardSingle = (
-    input: Omit<StudyCard, 'id' | 'ease' | 'intervalDays' | 'reps'>
-  ) => {
-    const res = addCardToVault(cards, input);
-    if (res.added) {
-      setCards(res.cards);
-      notify('مورد جدید با موفقیت ذخیره شد.');
-    } else {
-      notify('این مورد قبلاً در مخزن وجود داشته است.');
-    }
-  };
-
-  const handleImportDelimited = (
-    rawText: string,
-    cardType: CardType,
-    deckName: string
-  ): number => {
-    const res = importDelimitedText(cards, rawText, cardType, deckName);
-    setCards(res.cards);
-    return res.added;
-  };
-
-  const handleRestoreBackup = (jsonText: string): number => {
-    const res = restoreFromBackupJson(cards, jsonText);
-    setCards(res.cards);
-    return res.restored;
-  };
-
-  if (!isLoaded) {
-    return (
-      <div className="flex min-h-screen items-center justify-center p-4 text-center">
-        <div>در حال بارگذاری پایگاه داده...</div>
-      </div>
-    );
-  }
+export function App() {
+  const [activeTab, setActiveTab] = useState<TabType>('online');
+  const [showAbout, setShowAbout] = useState(false);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans pb-24">
-      {/* Top Header */}
-      <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-900/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between p-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 font-bold text-lg text-white shadow-lg shadow-blue-500/30">
-              I
-            </div>
-            <div>
-              <h1 className="font-bold text-lg leading-tight">Iman.English</h1>
-              <p className="text-xs text-slate-400">یادگیری هوشمند و ماندگار</p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-[#060b14] text-slate-100 flex flex-col pb-24" dir="rtl">
+      {/* هدر ثابت بالا */}
+      <header className="sticky top-0 z-40 bg-[#060b14]/95 backdrop-blur-md border-b border-[#1e293b] px-4 py-3.5 flex items-center justify-between">
+        <button
+          onClick={() => setShowAbout(!showAbout)}
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0f172a] border border-[#1e293b] text-slate-300 text-xs font-medium hover:border-sky-500/50 transition-colors"
+        >
+          <Info className="w-4 h-4 text-sky-400" />
+          <span>راهنما و درباره</span>
+        </button>
 
-          <div className="flex items-center gap-1.5 text-xs">
-            <button
-              type="button"
-              onClick={() => toggleOfflineMode(!offlineOnlyMode)}
-              className={`rounded-lg border px-3 py-1.5 font-medium transition-colors ${
-                offlineOnlyMode
-                  ? 'border-amber-500/50 bg-amber-500/10 text-amber-400'
-                  : 'border-slate-700 bg-slate-800 text-slate-300'
-              }`}
-            >
-              {offlineOnlyMode ? 'حالت آفلاین: فعال' : 'حالت ترکیبی'}
-            </button>
-          </div>
+        <div className="text-xl font-bold tracking-wide text-[#38bdf8]" dir="ltr">
+          iman.english
         </div>
-
-        {/* Navigation Tabs */}
-        <nav className="mx-auto flex max-w-5xl overflow-x-auto border-t border-slate-800/60 px-4 py-2 gap-2 scrollbar-none">
-          {(
-            [
-              ['shadowing', 'شدوینگ'],
-              ['flashcards', 'فلش‌کارت'],
-              ['speaking', 'مکالمه'],
-              ['online', 'آنلاین'],
-              ['backup', 'داده و بک‌آپ'],
-            ] as const
-          ).map(([key, label]) => {
-            const isActive = selectedTab === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => handleTabChange(key)}
-                className={`flex-1 min-w-[90px] rounded-lg px-3 py-2 text-center text-xs font-semibold transition-all whitespace-nowrap ${
-                  isActive
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                    : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </nav>
       </header>
 
-      {/* Main Content Area */}
-      <main className="mx-auto flex-1 w-full max-w-5xl p-4 sm:p-6 space-y-6">
-        {/* Workspace Summary Banner */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="font-semibold text-base">مرکز مدیریت و تمرین</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              مجموع کل: {totalSentences} جمله شدوینگ و {totalVocab} واژه و اصطلاح
-            </p>
+      {/* مودال راهنما در صورت کلیک */}
+      {showAbout && (
+        <div className="mx-4 mt-4 p-4 rounded-2xl bg-[#0f172a] border border-sky-500/30 text-sm text-slate-300 space-y-2">
+          <div className="flex justify-between items-center">
+            <h3 className="font-bold text-amber-400">درباره برنامه iman.english</h3>
+            <button onClick={() => setShowAbout(false)} className="text-xs text-slate-400">بستن ✕</button>
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setUseUkVoice((v) => !v)}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200"
-            >
-              لهجه: {useUkVoice ? 'بریتانیایی (UK)' : 'آمریکایی (US)'}
-            </button>
-          </div>
+          <p className="text-xs leading-relaxed text-slate-400">
+            پلتفرم جامع یادگیری زبان انگلیسی با تمرکز بر تکنیک شدوینگ، مرور هوشمند فلش‌کارت، تمرین مکالمه و دسترسی مستقیم به پادکست‌ها و منابع آنلاین بدون اشغال حافظه.
+          </p>
         </div>
+      )}
 
-        {/* Active View */}
-        {selectedTab === 'shadowing' && (
-          <ShadowingSection
-            cards={activeCards}
-            onSaveCard={handleSaveCardSingle}
-          />
-        )}
-        {selectedTab === 'flashcards' && (
-          <FlashcardSection
-            cards={activeCards}
-            speak={speak}
-            onRateCard={handleRateCard}
-          />
-        )}
-        {selectedTab === 'speaking' && (
-          <SpeakingSection
-            cards={activeCards}
-            useUkVoice={useUkVoice}
-            speak={speak}
-          />
-        )}
-        {selectedTab === 'online' && (
-          <OnlineSection
-            offlineOnlyMode={offlineOnlyMode}
-            onEnableHybrid={() => setOfflineOnlyMode(false)}
-            onAddCard={handleSaveCardSingle}
-            onNotify={notify}
-            speak={speak}
-          />
-        )}
-        {selectedTab === 'backup' && (
-          <BackupSection
-            cards={cards}
-            onImportDelimited={handleImportDelimited}
-            onRestoreBackup={handleRestoreBackup}
-            onNotify={notify}
-          />
-        )}
+      {/* محتوای اصلی تب‌ها */}
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 pt-4 space-y-4">
+        {activeTab === 'shadowing' && <ShadowingSection />}
+        {activeTab === 'anki' && <FlashcardSection />}
+        {activeTab === 'speaking' && <SpeakingSection />}
+        {activeTab === 'online' && <OnlineSection />}
+        {activeTab === 'backup' && <BackupSection />}
       </main>
 
-      {/* Global Toast Notification */}
-      {toast && (
-        <aside
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 shadow-2xl text-xs sm:text-sm font-medium whitespace-nowrap animate-bounce"
-        >
-          {toast}
-        </aside>
-      )}
+      {/* منوی ناوبری ثابت پایین صفحه */}
+      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-[#09101d]/95 backdrop-blur-md border-t border-[#1e293b] px-2 py-2">
+        <div className="max-w-2xl mx-auto grid grid-cols-5 gap-1">
+          <button
+            onClick={() => setActiveTab('shadowing')}
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'shadowing' ? 'text-[#38bdf8]' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Headphones className="w-5 h-5 mb-1" />
+            <span className="text-[11px] font-medium">شدوینگ</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('anki')}
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'anki' ? 'text-[#38bdf8]' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Layers className="w-5 h-5 mb-1" />
+            <span className="text-[11px] font-medium">کارت Anki</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('speaking')}
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'speaking' ? 'text-[#38bdf8]' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Mic className="w-5 h-5 mb-1" />
+            <span className="text-[11px] font-medium">مکالمه</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('online')}
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'online' ? 'text-[#38bdf8]' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Radio className="w-5 h-5 mb-1" />
+            <span className="text-[11px] font-medium">آنلاین</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('backup')}
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-colors ${
+              activeTab === 'backup' ? 'text-[#38bdf8]' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Database className="w-5 h-5 mb-1" />
+            <span className="text-[11px] font-medium">بک‌آپ و متن</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
+
+export default App;
