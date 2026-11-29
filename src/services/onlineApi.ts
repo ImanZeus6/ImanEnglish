@@ -1,158 +1,261 @@
 import { PodcastEpisode, TranslateLookupResult } from '../types';
 
-const FALLBACK_EPISODES: PodcastEpisode[] = [
+function containsPersian(text: string): boolean {
+  return /[\u0600-\u06FF]/.test(text);
+}
+
+function parseIsoDateToMillis(isoDate: string): number {
+  if (!isoDate) return 0;
+  const ms = Date.parse(isoDate);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function formatDateLabel(millis: number): string {
+  if (!millis || millis <= 0) return 'نامشخص';
+  try {
+    const d = new Date(millis);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    return `${yyyy}/${mm}/${dd}`;
+  } catch {
+    return 'نامشخص';
+  }
+}
+
+async function googleTranslate(
+  text: string,
+  sourceLang: string,
+  targetLang: string
+): Promise<string> {
+  try {
+    const q = encodeURIComponent(text.trim());
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t&q=${q}`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const outer = await res.json();
+    const segs = Array.isArray(outer?.[0]) ? outer[0] : [];
+    let out = '';
+    for (const item of segs) {
+      if (Array.isArray(item) && typeof item[0] === 'string') {
+        out += item[0];
+      }
+    }
+    return out.trim();
+  } catch {
+    return '';
+  }
+}
+
+async function fetchPhonetic(word: string): Promise<string> {
+  try {
+    const cleanWord =
+      word
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]/g, '')
+        .split(/\s+/)[0] || '';
+    if (!cleanWord) return '';
+    const enc = encodeURIComponent(cleanWord);
+    const url = `https://api.dictionaryapi.dev/api/v2/entries/en/${enc}`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+
+    const arr = await res.json();
+    if (!Array.isArray(arr) || arr.length === 0) return '';
+
+    const first = arr[0];
+    let phonetic = typeof first.phonetic === 'string' ? first.phonetic : '';
+    if (!phonetic && Array.isArray(first.phonetics)) {
+      for (const pObj of first.phonetics) {
+        if (typeof pObj.text === 'string' && pObj.text.trim()) {
+          phonetic = pObj.text.trim();
+          break;
+        }
+      }
+    }
+    return phonetic;
+  } catch {
+    return '';
+  }
+}
+
+export async function smartTranslateLookup(
+  input: string
+): Promise<TranslateLookupResult | null> {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const isFa = containsPersian(trimmed);
+  let enText = '';
+  let faText = '';
+
+  if (isFa) {
+    faText = trimmed;
+    enText = await googleTranslate(trimmed, 'fa', 'en');
+  } else {
+    enText = trimmed;
+    faText = await googleTranslate(trimmed, 'en', 'fa');
+  }
+
+  if (!enText && !faText) return null;
+
+  const effectiveEn = enText || trimmed;
+  const phonetic = await fetchPhonetic(effectiveEn);
+
+  return {
+    queryText: trimmed,
+    englishText: effectiveEn,
+    persianText: faText || 'ترجمه‌ای یافت نشد',
+    phonetic,
+  };
+}
+
+interface RawPodcastItem {
+  title: string;
+  showName: string;
+  summary: string;
+  streamUrl: string;
+  minutes: number;
+  releaseMillis: number;
+}
+
+async function queryItunesRaw(term: string, limitCount: number): Promise<RawPodcastItem[]> {
+  const enc = encodeURIComponent(term);
+  const url = `https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=${limitCount}&term=${enc}`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  const results = Array.isArray(data?.results) ? data.results : [];
+  const list: RawPodcastItem[] = [];
+
+  for (const item of results) {
+    const epUrl = typeof item.episodeUrl === 'string' ? item.episodeUrl : '';
+    if (epUrl.startsWith('http')) {
+      const mins = Math.round((Number(item.trackTimeMillis) || 0) / 60000);
+      const releaseMillis = parseIsoDateToMillis(
+        typeof item.releaseDate === 'string' ? item.releaseDate : ''
+      );
+      const rawSummary = typeof item.description === 'string' ? item.description : '';
+      const cleanSummary = rawSummary
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      list.push({
+        title: item.trackName || 'Episode',
+        showName: item.collectionName || 'Podcast',
+        summary: cleanSummary,
+        streamUrl: epUrl,
+        minutes: mins,
+        releaseMillis,
+      });
+    }
+  }
+  return list;
+}
+
+export async function searchPodcastsChronological(
+  term: string,
+  limitCount = 40
+): Promise<PodcastEpisode[]> {
+  try {
+    const cleanTerm = term.trim();
+    if (!cleanTerm) return [];
+
+    let rawList: RawPodcastItem[] = [];
+    if (containsPersian(cleanTerm)) {
+      const translated = await googleTranslate(cleanTerm, 'fa', 'en');
+      if (translated) {
+        rawList = await queryItunesRaw(`${cleanTerm} ${translated}`, limitCount);
+        if (rawList.length === 0) {
+          rawList = await queryItunesRaw(cleanTerm, limitCount);
+        }
+        if (rawList.length === 0) {
+          rawList = await queryItunesRaw(translated, limitCount);
+        }
+      } else {
+        rawList = await queryItunesRaw(cleanTerm, limitCount);
+      }
+    } else {
+      rawList = await queryItunesRaw(cleanTerm, limitCount);
+    }
+
+    const sorted = [...rawList].sort((a, b) => a.releaseMillis - b.releaseMillis);
+    return sorted.map((r, index) => ({
+      orderNumber: index + 1,
+      title: r.title,
+      showName: r.showName,
+      summary: r.summary,
+      streamUrl: r.streamUrl,
+      minutes: r.minutes,
+      releaseDateLabel: formatDateLabel(r.releaseMillis),
+      releaseTimestamp: r.releaseMillis,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+const OFFLINE_CURATED_EPISODES: Array<{
+  title: string;
+  showName: string;
+  uploadDate: string;
+  summary: string;
+  minutes: number;
+}> = [
   {
-    orderNumber: 1,
-    title: '6 Minute English — Everyday Habits & Focus',
-    showName: 'BBC Learning English',
-    releaseDateLabel: 'آفلاین آماده',
+    title: 'Daily Routines',
+    showName: 'Iman.English Offline Core',
+    uploadDate: '2026-10-01',
+    summary: 'مکالمات روزمره و عادت‌های صبحگاهی',
     minutes: 6,
-    summary: 'تمرین شنیداری کوتاه با واژگان کاربردی روزمره و لهجه بریتانیایی.',
-    streamUrl: 'https://www.bbc.co.uk/learningenglish/english/features/6-minute-english',
   },
   {
-    orderNumber: 2,
-    title: 'Learning English Broadcast — Clear Speaking',
-    showName: 'VOA Learning English',
-    releaseDateLabel: 'آفلاین آماده',
-    minutes: 10,
-    summary: 'گفتار شمرده و واضح با لهجه آمریکایی برای تقویت درک شنیداری.',
-    streamUrl: 'https://learningenglish.voanews.com',
+    title: 'Cafe & Hospitality',
+    showName: 'Iman.English Offline Core',
+    uploadDate: '2026-10-15',
+    summary: 'عبارت‌های کاربردی کافه و برخورد با مشتری',
+    minutes: 8,
   },
   {
-    orderNumber: 3,
-    title: 'Culips Everyday English — Natural Phrasals',
-    showName: 'Culips English Podcast',
-    releaseDateLabel: 'آفلاین آماده',
-    minutes: 14,
-    summary: 'اصطلاحات و افعال عبارتی پرکاربرد در مکالمات واقعی.',
-    streamUrl: 'https://culips.com',
+    title: 'Shadowing Practice',
+    showName: 'Iman.English Offline Core',
+    uploadDate: '2026-11-02',
+    summary: 'تمرین شنیداری و ریتم طبیعی صحبت کردن',
+    minutes: 7,
   },
   {
-    orderNumber: 4,
-    title: 'NPR Short Wave — Science & Curiosity',
-    showName: 'NPR Podcasts',
-    releaseDateLabel: 'آفلاین آماده',
-    minutes: 12,
-    summary: 'داستان‌های کوتاه و جذاب برای آشنایی با ریتم طبیعی زبان انگلیسی.',
-    streamUrl: 'https://www.npr.org/podcasts',
+    title: 'Confidence at Work',
+    showName: 'Iman.English Offline Core',
+    uploadDate: '2026-11-20',
+    summary: 'ارتباط موثر و اعتمادبه‌نفس در محیط کار',
+    minutes: 9,
   },
 ];
 
-const LOCAL_DICTIONARY: Record<string, { phonetic: string; fa: string }> = {
-  fluent: { phonetic: '/ˈfluːənt/', fa: 'روان، مسلط (در صحبت کردن)' },
-  pronunciation: { phonetic: '/prəˌnʌnsiˈeɪʃən/', fa: 'تلفظ' },
-  acquire: { phonetic: '/əˈkwaɪər/', fa: 'کسب کردن، فرا گرفتن' },
-  consistency: { phonetic: '/kənˈsɪstənsi/', fa: 'استمرار، پیوستگی' },
-  practice: { phonetic: '/ˈpræktɪs/', fa: 'تمرین کردن' },
-  listen: { phonetic: '/ˈlɪsən/', fa: 'گوش دادن' },
-  speak: { phonetic: '/spiːk/', fa: 'صحبت کردن' },
-  understand: { phonetic: '/ˌʌndərˈstænd/', fa: 'فهمیدن، درک کردن' },
-};
+export function searchOfflineCuratedEpisodes(term: string): PodcastEpisode[] {
+  const q = term.trim().toLowerCase();
+  const filtered =
+    !q || q === 'زبان نصرت'
+      ? OFFLINE_CURATED_EPISODES
+      : OFFLINE_CURATED_EPISODES.filter(
+          (ep) =>
+            ep.title.toLowerCase().includes(q) ||
+            ep.summary.toLowerCase().includes(q) ||
+            ep.showName.toLowerCase().includes(q)
+        );
 
-export async function lookupTranslation(
-  inputText: string,
-  direction: 'en-to-fa' | 'fa-to-en' = 'en-to-fa'
-): Promise<TranslateLookupResult> {
-  const clean = inputText.trim().replace(/\s+/g, ' ');
-  if (!clean) {
-    return { englishText: '', phonetic: '', persianText: '' };
-  }
-
-  const lower = clean.toLowerCase();
-  if (direction === 'en-to-fa' && LOCAL_DICTIONARY[lower]) {
-    const item = LOCAL_DICTIONARY[lower];
-    return {
-      englishText: clean,
-      phonetic: item.phonetic,
-      persianText: item.fa,
-    };
-  }
-
-  try {
-    const sourceLang = direction === 'en-to-fa' ? 'en' : 'fa';
-    const targetLang = direction === 'en-to-fa' ? 'fa' : 'en';
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
-      clean
-    )}&langpair=${sourceLang}|${targetLang}`;
-
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = (await res.json()) as {
-        responseData?: { translatedText?: string };
-      };
-      const translated = (data?.responseData?.translatedText || '').trim();
-      if (translated) {
-        return direction === 'en-to-fa'
-          ? {
-              englishText: clean,
-              phonetic: '',
-              persianText: translated,
-            }
-          : {
-              englishText: translated,
-              phonetic: '',
-              persianText: clean,
-            };
-      }
-    }
-  } catch {
-    // Fallback when offline or network restricted
-  }
-
-  return direction === 'en-to-fa'
-    ? {
-        englishText: clean,
-        phonetic: '',
-        persianText: 'ترجمه آنلاین در دسترس نیست؛ معنی را دستی وارد کنید.',
-      }
-    : {
-        englishText: '',
-        phonetic: '',
-        persianText: clean,
-      };
-}
-
-export async function fetchPodcastEpisodes(query = ''): Promise<PodcastEpisode[]> {
-  const q = query.trim().toLowerCase();
-  try {
-    const searchTerm = encodeURIComponent(q || 'english learning');
-    const url = `https://itunes.apple.com/search?term=${searchTerm}&media=podcast&limit=8`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = (await res.json()) as {
-        results?: Array<{
-          trackName?: string;
-          collectionName?: string;
-          releaseDate?: string;
-          feedUrl?: string;
-          trackViewUrl?: string;
-          primaryGenreName?: string;
-        }>;
-      };
-
-      if (Array.isArray(data.results) && data.results.length > 0) {
-        return data.results.map((item, idx) => ({
-          orderNumber: idx + 1,
-          title: item.trackName || item.collectionName || `Episode ${idx + 1}`,
-          showName: item.collectionName || item.primaryGenreName || 'English Podcast',
-          releaseDateLabel: item.releaseDate ? item.releaseDate.slice(0, 10) : 'آنلاین',
-          minutes: 10,
-          summary: `پادکست آموزشی انگلیسی از مجموعه ${item.collectionName || 'عمومی'}.`,
-          streamUrl: item.trackViewUrl || item.feedUrl || 'https://www.bbc.co.uk/learningenglish',
-        }));
-      }
-    }
-  } catch {
-    // Fallback to curated list
-  }
-
-  if (!q) return FALLBACK_EPISODES;
-  const filtered = FALLBACK_EPISODES.filter(
-    (ep) =>
-      ep.title.toLowerCase().includes(q) ||
-      ep.showName.toLowerCase().includes(q) ||
-      ep.summary.toLowerCase().includes(q)
-  );
-  return filtered.length > 0 ? filtered : FALLBACK_EPISODES;
+  return [...filtered]
+    .sort((a, b) => a.uploadDate.localeCompare(b.uploadDate))
+    .map((ep, idx) => ({
+      orderNumber: idx + 1,
+      title: ep.title,
+      showName: ep.showName,
+      summary: ep.summary,
+      streamUrl: '',
+      minutes: ep.minutes,
+      releaseDateLabel: ep.uploadDate.replace(/-/g, '/'),
+      releaseTimestamp: Date.parse(ep.uploadDate) || 0,
+    }));
 }
