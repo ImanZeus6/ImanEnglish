@@ -1,58 +1,95 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useSpeech(rate = 0.95, useUkVoice = false) {
-  const synthRef = useRef<SpeechSynthesis | null>(null);
-  const voiceRef = useRef<SpeechSynthesisVoice | null>(null);
+export function useSpeech(speechRate: number, useUkVoice: boolean) {
+  const [supported, setSupported] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const onDoneRef = useRef<(() => void) | null>(null);
+  const cancelledRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    synthRef.current = window.speechSynthesis;
-
-    const updateVoices = () => {
-      if (!synthRef.current) return;
-      const voices = synthRef.current.getVoices();
-      const targetLang = useUkVoice ? 'en-GB' : 'en-US';
-      const preferred = voices.find(
-        (v) =>
-          v.lang.startsWith(targetLang) &&
-          (useUkVoice ? v.name.includes('Google') || v.name.includes('Natural') : true)
-      );
-      voiceRef.current = preferred || voices.find((v) => v.lang.startsWith('en')) || null;
+    setSupported(typeof window !== 'undefined' && 'speechSynthesis' in window);
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
     };
+  }, []);
 
-    updateVoices();
-    if (synthRef.current.onvoiceschanged !== undefined) {
-      synthRef.current.onvoiceschanged = updateVoices;
+  const fallbackTimerRef = useRef<number | null>(null);
+
+  const clearFallbackTimer = () => {
+    if (fallbackTimerRef.current !== null) {
+      window.clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
     }
-  }, [useUkVoice]);
+  };
+
+  const stop = useCallback(() => {
+    cancelledRef.current = true;
+    onDoneRef.current = null;
+    clearFallbackTimer();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  }, []);
 
   const speak = useCallback(
     (text: string, onComplete?: () => void) => {
-      if (!synthRef.current || !text.trim()) return;
-      synthRef.current.cancel();
-
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = Math.max(0.5, Math.min(2.0, rate));
-      utterance.pitch = 1.0;
-      if (voiceRef.current) {
-        utterance.voice = voiceRef.current;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        onComplete?.();
+        return;
       }
 
-      if (onComplete) {
-        utterance.onend = onComplete;
-        utterance.onerror = onComplete;
-      }
+      try {
+        const synth = window.speechSynthesis;
+        synth.cancel();
+        clearFallbackTimer();
+        cancelledRef.current = false;
+        onDoneRef.current = onComplete ?? null;
 
-      synthRef.current.speak(utterance);
+        const finishOnce = () => {
+          clearFallbackTimer();
+          setIsSpeaking(false);
+          if (!cancelledRef.current) {
+            const cb = onDoneRef.current;
+            onDoneRef.current = null;
+            cb?.();
+          }
+        };
+
+        const utterance = new SpeechSynthesisUtterance(text);
+        const targetLang = useUkVoice ? 'en-GB' : 'en-US';
+        utterance.lang = targetLang;
+        utterance.rate = Math.min(1.5, Math.max(0.5, speechRate));
+
+        const voices = synth.getVoices();
+        const matchedVoice =
+          voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.toLowerCase())) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+        }
+
+        utterance.onstart = () => {
+          setIsSpeaking(true);
+        };
+        utterance.onend = finishOnce;
+        utterance.onerror = finishOnce;
+
+        if (onComplete) {
+          fallbackTimerRef.current = window.setTimeout(finishOnce, 12000);
+        }
+
+        synth.speak(utterance);
+      } catch {
+        setIsSpeaking(false);
+        onDoneRef.current = null;
+        onComplete?.();
+      }
     },
-    [rate]
+    [speechRate, useUkVoice]
   );
 
-  const stop = useCallback(() => {
-    if (synthRef.current) {
-      synthRef.current.cancel();
-    }
-  }, []);
-
-  return { speak, stop };
+  return { supported, isSpeaking, speak, stop };
 }
