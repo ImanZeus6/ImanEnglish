@@ -1,25 +1,32 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --font-fa: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    --font-en: "Plus Jakarta Sans", "Vazirmatn", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", monospace;
+  }
+
   body {
-    background-color: #060b14;
+    font-family: var(--font-fa);
+    background-color: #070c18;
     color: #f8fafc;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    direction: rtl;
-    margin: 0;
-    padding: 0;
-    -webkit-tap-highlight-color: transparent;
   }
 }
 
-/* اسکرول‌بار تیره و ظریف */
-::-webkit-scrollbar {
-  width: 6px;
+.font-en {
+  font-family: var(--font-en);
+  direction: ltr;
+  unicode-bidi: isolate;
 }
-::-webkit-scrollbar-track {
-  background: #060b14;
+
+.font-mono-en {
+  font-family: var(--font-mono);
+  direction: ltr;
+  unicode-bidi: isolate;
 }
-::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 3px;
+
+/* Custom subtle range slider styling */
+input[type="range"] {
+  accent-color: #38bdf8;
 }
