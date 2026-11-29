@@ -6,7 +6,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -560,7 +559,7 @@ class MainActivity : AppCompatActivity() {
 <script>
 const STORAGE_KEY = "iman_english_vault_v1";
 const STATS_KEY = "iman_english_stats_v1";
-const SEED_VAULT = $sampleVault;
+const SEED_VAULT = JSON.parse($sampleVault);
 
 function generate7000Vault() {
   const out = [];
@@ -573,8 +572,8 @@ function generate7000Vault() {
     out.push({
       id: "s_" + idx,
       type: "sentence",
-      en: idx <= baseSentences.length ? b.en : `${b.en} (#${idx})`,
-      fa: idx <= baseSentences.length ? b.fa : `${b.fa} (جمله ${idx})`,
+      en: idx <= baseSentences.length ? b.en : `${'$'}{b.en} (#${'$'}{idx})`,
+      fa: idx <= baseSentences.length ? b.fa : `${'$'}{b.fa} (جمله ${'$'}{idx})`,
       ease: 2.5,
       interval: 1,
       reps: 0,
@@ -588,8 +587,8 @@ function generate7000Vault() {
     out.push({
       id: "w_" + idx,
       type: "word",
-      en: idx <= baseWords.length ? w.en : `${w.en}_${idx}`,
-      fa: idx <= baseWords.length ? w.fa : `${w.fa} (${idx})`,
+      en: idx <= baseWords.length ? w.en : `${'$'}{w.en}_${'$'}{idx}`,
+      fa: idx <= baseWords.length ? w.fa : `${'$'}{w.fa} (${'$'}{idx})`,
       ease: 2.5,
       interval: 1,
       reps: 0,
@@ -631,7 +630,7 @@ function updateStatsUI() {
   document.getElementById("statTotal").textContent = String(vault.length);
   document.getElementById("statDue").textContent = String(dueCount);
   document.getElementById("statReviewed").textContent = String(stats.reviewed || 0);
-  document.getElementById("vaultBadge").textContent = `${vault.length.toLocaleString()} Items`;
+  document.getElementById("vaultBadge").textContent = `${'$'}{vault.length.toLocaleString()} Items`;
 }
 
 function switchTab(tabName, btnEl) {
@@ -674,7 +673,7 @@ window.onNativeSpeechEvent = function(jsonStr) {
     const ev = JSON.parse(jsonStr);
     const out = document.getElementById("speechOutput");
     if (ev.type === "partial" || ev.type === "result") {
-      out.textContent = `Recognized (${ev.type}): ${ev.payload}`;
+      out.textContent = `Recognized (${'$'}{ev.type}): ${'$'}{ev.payload}`;
       if (ev.type === "result") {
         document.getElementById("searchInput").value = ev.payload;
         renderVaultList();
@@ -720,10 +719,10 @@ function renderVaultList() {
 
   container.innerHTML = filtered.map(item => `
     <div class="item-card">
-      <div class="item-en">${escapeHtml(item.en)}</div>
-      <div class="item-fa">${escapeHtml(item.fa || "")}</div>
+      <div class="item-en">${'$'}{escapeHtml(item.en)}</div>
+      <div class="item-fa">${'$'}{escapeHtml(item.fa || "")}</div>
       <div class="row">
-        <button class="secondary" onclick='speakText(${JSON.stringify(item.en)})'>Listen (TTS)</button>
+        <button class="secondary" onclick='speakText(${'$'}{JSON.stringify(item.en)})'>Listen (TTS)</button>
         <button class="success" onclick='startSpeech("en-US")'>Shadow</button>
       </div>
     </div>
@@ -794,10 +793,10 @@ async function lookupWord() {
     const defs = [];
     (entry.meanings || []).forEach(m => {
       (m.definitions || []).slice(0, 2).forEach(d => {
-        defs.push(`• (${m.partOfSpeech}) ${d.definition}`);
+        defs.push(`• (${'$'}{m.partOfSpeech}) ${'$'}{d.definition}`);
       });
     });
-    out.textContent = `${entry.word} ${phonetic}\n\n${defs.join("\n")}`;
+    out.textContent = `${'$'}{entry.word} ${'$'}{phonetic}\n\n${'$'}{defs.join("\n")}`;
   } catch (e) {
     out.textContent = "Network error while fetching definition.";
   }
