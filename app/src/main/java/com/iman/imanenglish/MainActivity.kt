@@ -14,11 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -30,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,7 +48,6 @@ import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.Locale
 
 data class StudyCard(
     val id: Int,
@@ -237,17 +230,16 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class AppTab(val label: String, val icon: ImageVector) {
-    CARDS("کارت‌ها", Icons.Rounded.Style),
-    SPEAKING("اسپیکینگ", Icons.Rounded.RecordVoiceOver),
-    TRANSLATE("ترجمه", Icons.Rounded.Translate),
-    PODCAST("پادکست", Icons.Rounded.Headphones)
+    CARDS("کارت‌ها", Icons.Default.Style),
+    SPEAKING("اسپیکینگ", Icons.Default.RecordVoiceOver),
+    TRANSLATE("ترجمه", Icons.Default.Translate),
+    PODCAST("پادکست", Icons.Default.Headphones)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImanEnglishApp(isDark: Boolean, onToggleTheme: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val dbHelper = remember { ImanDbHelper(context) }
 
     var isSeeding by remember { mutableStateOf(true) }
@@ -281,7 +273,7 @@ fun ImanEnglishApp(isDark: Boolean, onToggleTheme: () -> Unit) {
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
@@ -305,7 +297,7 @@ fun ImanEnglishApp(isDark: Boolean, onToggleTheme: () -> Unit) {
                 actions = {
                     IconButton(onClick = onToggleTheme) {
                         Icon(
-                            imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
                             contentDescription = "تغییر تم"
                         )
                     }
@@ -423,11 +415,11 @@ fun CardsSection(
             onValueChange = { searchQuery = it },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("جستجو در جملات و واژگان...") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن")
+                        Icon(Icons.Default.Close, contentDescription = "پاک کردن")
                     }
                 }
             },
@@ -461,7 +453,7 @@ fun CardsSection(
                 onClick = { onlyUnlearned = !onlyUnlearned },
                 label = { Text("فقط مانده‌ها", fontSize = 12.sp) },
                 leadingIcon = {
-                    Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
             )
         }
@@ -738,7 +730,7 @@ fun SpeakingSection(dbHelper: ImanDbHelper) {
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isListening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
+                        imageVector = if (isListening) Icons.Default.GraphicEq else Icons.Default.Mic,
                         contentDescription = "شروع ضبط صدا",
                         tint = Color.White,
                         modifier = Modifier.size(34.dp)
@@ -1001,7 +993,7 @@ fun PodcastSection() {
                         }
                         IconButton(onClick = { playEpisode(ep) }) {
                             Icon(
-                                imageVector = if (selected) Icons.Rounded.PauseCircleFilled else Icons.Rounded.PlayCircleFilled,
+                                imageVector = if (selected) Icons.Default.PauseCircleFilled else Icons.Default.PlayCircleFilled,
                                 contentDescription = null,
                                 tint = AccentCyan,
                                 modifier = Modifier.size(36.dp)
