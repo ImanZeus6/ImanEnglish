@@ -1,0 +1,10 @@
+{
+  "name": "Iman.English",
+  "description": "اپلیکیشن رایگان آموزش زبان انگلیسی با شدوینگ، فلش‌کارت Anki، تمرین مکالمه، پادکست و مترجم آنلاین — اثر سید ایمان مشمول",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
