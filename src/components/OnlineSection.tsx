@@ -1,106 +1,260 @@
 import React, { useState } from 'react';
-import { Globe, ExternalLink, BookOpen, Headphones } from 'lucide-react';
+import {
+  BookOpen,
+  Play,
+  Pause,
+  RotateCcw,
+  Radio,
+  Search,
+  ExternalLink,
+  Youtube,
+  Globe,
+} from 'lucide-react';
 
-interface ResourceItem {
+interface PodcastEpisode {
   id: number;
+  order: number;
+  date: string;
+  duration: string;
   title: string;
-  category: string;
+  subtitle: string;
   description: string;
-  url: string;
 }
 
-const RESOURCES: ResourceItem[] = [
+const SAMPLE_EPISODES: PodcastEpisode[] = [
   {
     id: 1,
-    title: 'BBC Learning English',
-    category: 'Listening & Vocabulary',
-    description: 'تمرین شنیداری، تلفظ و واژگان روزمره با لهجه استاندارد.',
-    url: 'https://www.bbc.co.uk/learningenglish',
+    order: 99,
+    date: '2026/02/05',
+    duration: '30 دقیقه',
+    title: 'Easy English 3',
+    subtitle: 'آموزش زبان انگلیسی | Easy English',
+    description: 'برای پیشنهادها و تبلیغات در پادکست فارسی با ما در ارتباط باشید...',
   },
   {
     id: 2,
-    title: 'Cambridge Dictionary',
-    category: 'Dictionary',
-    description: 'بررسی معنی دقیق، مثال‌های کاربردی و تلفظ صوتی کلمات.',
-    url: 'https://dictionary.cambridge.org',
-  },
-  {
-    id: 3,
-    title: 'YouGlish',
-    category: 'Pronunciation',
-    description: 'شنیدن تلفظ واقعی کلمات در ویدیوهای انگلیسی با زیرنویس.',
-    url: 'https://youglish.com',
+    order: 100,
+    date: '2026/06/16',
+    duration: '22 دقیقه',
+    title: 'Easy English 5 appearance and clothes',
+    subtitle: 'آموزش زبان انگلیسی | Easy English',
+    description: 'مکالمات روزمره و اصطلاحات کاربردی درباره ظاهر و پوشش افراد.',
   },
 ];
 
 export const OnlineSection: React.FC = () => {
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [dictQuery, setDictQuery] = useState('');
+  const [podcastQuery, setPodcastQuery] = useState('انگلیسی');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(65);
+  const [currentTrack, setCurrentTrack] = useState({
+    title: 'آموزش زبان انگلیسی نصرت پیشرفته (۱۵)',
+    subtitle: 'Learn to speak English - آموزش زبان انگلیسی نصرت به همراه متن',
+    currentTime: '5:10',
+    totalTime: '20:36',
+  });
 
-  const categories = ['All', 'Listening & Vocabulary', 'Dictionary', 'Pronunciation'];
+  const handleDictionarySearch = () => {
+    if (!dictQuery.trim()) return;
+    window.open(`https://dictionary.cambridge.org/dictionary/english/${encodeURIComponent(dictQuery)}`, '_blank');
+  };
 
-  const filtered =
-    selectedCategory === 'All'
-      ? RESOURCES
-      : RESOURCES.filter((item) => item.category === selectedCategory);
+  const handleStreamEpisode = (ep: PodcastEpisode) => {
+    setCurrentTrack({
+      title: ep.title,
+      subtitle: ep.subtitle,
+      currentTime: '0:00',
+      totalTime: ep.duration,
+    });
+    setProgress(5);
+    setIsPlaying(true);
+  };
 
   return (
-    <section className="p-4 rounded-xl border border-gray-200 bg-white shadow-sm space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Globe className="w-5 h-5 text-emerald-600" />
-          <h2 className="text-lg font-bold text-gray-800">منابع آنلاین یادگیری</h2>
+    <div className="space-y-4">
+      {/* کارت ۱: دیکشنری آنلاین و تصویر کلمه */}
+      <div className="p-4 rounded-2xl bg-[#0f172a] border border-[#1e293b] space-y-3">
+        <div className="flex items-center gap-2 text-[#38bdf8] font-bold text-sm">
+          <BookOpen className="w-4 h-4" />
+          <span>دیکشنری آنلاین و تصویر کلمه</span>
         </div>
-        <span className="text-xs text-gray-500">{filtered.length} منبع</span>
-      </div>
 
-      <div className="flex flex-wrap gap-2">
-        {categories.map((cat) => (
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={dictQuery}
+            onChange={(e) => setDictQuery(e.target.value)}
+            placeholder="کلمه انگلیسی (مثلاً consistent)..."
+            className="flex-1 bg-[#060b14] border border-[#1e293b] focus:border-[#38bdf8] rounded-xl px-3.5 py-2.5 text-sm text-slate-200 placeholder-slate-500 outline-none transition-colors"
+          />
           <button
-            key={cat}
-            type="button"
-            onClick={() => setSelectedCategory(cat)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              selectedCategory === cat
-                ? 'bg-emerald-600 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-            }`}
+            onClick={handleDictionarySearch}
+            className="px-5 py-2.5 rounded-xl bg-[#22c55e] hover:bg-emerald-500 text-slate-950 font-bold text-sm transition-colors shrink-0"
           >
-            {cat === 'All' ? 'همه' : cat}
+            جستجو
           </button>
-        ))}
+        </div>
       </div>
 
-      <div className="space-y-3">
-        {filtered.map((item) => (
-          <div
-            key={item.id}
-            className="p-3 rounded-lg border border-gray-100 bg-gray-50/70 flex items-start justify-between gap-3"
+      {/* کارت ۲: پخش‌کننده استریم پادکست */}
+      <div className="p-4 rounded-2xl bg-[#0f172a] border border-[#1e293b] space-y-3.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className="text-amber-400 font-bold">پخش‌کننده استریم پادکست</span>
+          <span className="text-slate-400 font-mono" dir="ltr">
+            {currentTrack.currentTime} / {currentTrack.totalTime}
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          <h3 className="font-bold text-slate-100 text-base">{currentTrack.title}</h3>
+          <p className="text-xs text-[#38bdf8] leading-relaxed">{currentTrack.subtitle}</p>
+        </div>
+
+        {/* نوار پیشرفت (Slider) */}
+        <div className="py-1">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={progress}
+            onChange={(e) => setProgress(Number(e.target.value))}
+            className="w-full accent-[#38bdf8] h-1.5 bg-[#1e293b] rounded-lg cursor-pointer"
+            dir="ltr"
+          />
+        </div>
+
+        {/* دکمه‌های کنترل پخش */}
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            onClick={() => setIsPlaying(!isPlaying)}
+            className="py-2.5 px-4 rounded-xl bg-[#22c55e] hover:bg-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors"
           >
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5">
-                {item.category.includes('Listening') ? (
-                  <Headphones className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
-                )}
-                <h3 className="font-semibold text-sm text-gray-900">{item.title}</h3>
-              </div>
-              <p className="text-xs text-gray-600 leading-relaxed">{item.description}</p>
+            {isPlaying ? (
+              <>
+                <Pause className="w-4 h-4 fill-current" />
+                <span>مکث</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 fill-current" />
+                <span>پخش</span>
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={() => setProgress((prev) => Math.max(0, prev - 5))}
+            className="py-2.5 px-4 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-slate-200 font-medium text-sm flex items-center justify-center gap-2 transition-colors"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>۵ ثانیه عقب</span>
+          </button>
+        </div>
+      </div>
+
+      {/* کارت ۳: جستجوی پادکست‌های آنلاین */}
+      <div className="p-4 rounded-2xl bg-[#0f172a] border border-[#1e293b] space-y-3.5">
+        <div className="flex items-start gap-2 text-amber-400 font-bold text-sm leading-snug">
+          <Radio className="w-5 h-5 shrink-0 mt-0.5" />
+          <span>استریم آنلاین پادکست‌های رایگان (بدون اشغال حافظه)</span>
+        </div>
+
+        <div className="p-3 rounded-xl bg-[#060b14]/80 border border-[#1e293b] text-xs text-slate-400 leading-relaxed">
+          اینجا هر موضوعی به فارسی یا انگلیسی بنویسید، نتایج بر اساس تاریخ انتشار مرتب و شماره‌گذاری می‌شوند (#1 قدیمی‌تر تا جدیدتر) تا بفهمید کدام قسمت زودتر بارگذاری شده است.
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={podcastQuery}
+              onChange={(e) => setPodcastQuery(e.target.value)}
+              placeholder="موضوع به فارسی یا انگلیسی..."
+              className="w-full bg-[#060b14] border border-[#1e293b] focus:border-[#38bdf8] rounded-xl pr-10 pl-3.5 py-2.5 text-sm text-slate-200 placeholder-slate-500 outline-none"
+            />
+          </div>
+          <button className="px-5 py-2.5 rounded-xl bg-[#38bdf8] hover:bg-sky-400 text-slate-950 font-bold text-sm transition-colors shrink-0">
+            جستجو
+          </button>
+        </div>
+      </div>
+
+      {/* کارت‌های اپیزودهای پادکست */}
+      <div className="space-y-3">
+        {SAMPLE_EPISODES.map((ep) => (
+          <div
+            key={ep.id}
+            className="p-4 rounded-2xl bg-[#0f172a] border border-[#1e293b] space-y-3"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-amber-400 font-bold">
+                ترتیب زمانی: #{ep.order} • تاریخ: {ep.date}
+              </span>
+              <span className="text-slate-400">{ep.duration}</span>
             </div>
 
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="shrink-0 px-2.5 py-1.5 rounded-md bg-white border border-gray-200 hover:bg-gray-100 text-xs font-medium text-gray-700 flex items-center gap-1"
-            >
-              <span>باز کردن</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            <div className="space-y-1">
+              <h4 className="font-bold text-slate-100 text-base text-left" dir="ltr">
+                {ep.title}
+              </h4>
+              <p className="text-xs text-[#38bdf8]">{ep.subtitle}</p>
+              <p className="text-xs text-slate-400 pt-1 line-clamp-2">{ep.description}</p>
+            </div>
+
+            {/* دکمه‌های سه‌تایی کارت */}
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <button
+                onClick={() => handleStreamEpisode(ep)}
+                className="py-2 px-2 rounded-xl bg-[#38bdf8] hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>استریم</span>
+              </button>
+
+              <a
+                href={`https://www.youtube.com/results?search_query=${encodeURIComponent(ep.title)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="py-2 px-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-amber-400 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Youtube className="w-3.5 h-3.5" />
+                <span>یوتیوب</span>
+              </a>
+
+              <a
+                href="https://www.bbc.co.uk/learningenglish"
+                target="_blank"
+                rel="noreferrer"
+                className="py-2 px-2 rounded-xl bg-[#1e293b] hover:bg-slate-700 text-emerald-400 font-medium text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>سایت BBC</span>
+              </a>
+            </div>
           </div>
         ))}
       </div>
-    </section>
+
+      {/* دکمه نمایش قسمت‌های بیشتر */}
+      <button className="w-full py-3 rounded-2xl bg-[#0f172a] border border-[#1e293b] hover:border-sky-500/40 text-[#38bdf8] text-xs font-medium transition-colors">
+        نمایش قسمت‌های بیشتر (مرتب‌شده بر اساس تاریخ)
+      </button>
+
+      {/* لینک سایت‌های بیشتر */}
+      <div className="pt-2 space-y-2">
+        <p className="text-xs text-slate-400 px-1">منابع و سایت‌های بیشتر (فراتر از یوتیوب):</p>
+        <a
+          href="https://www.bbc.co.uk/learningenglish"
+          target="_blank"
+          rel="noreferrer"
+          className="w-full py-3 rounded-2xl bg-[#0f172a] border border-[#1e293b] hover:border-sky-500/40 text-[#38bdf8] text-xs font-medium flex items-center justify-center gap-2 transition-colors"
+        >
+          <ExternalLink className="w-4 h-4" />
+          <span>سایت BBC Learning</span>
+        </a>
+      </div>
+    </div>
   );
 };
 
