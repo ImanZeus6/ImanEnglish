@@ -1,552 +1,319 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen,
+  BackupSection,
+} from './components/BackupSection';
+import { FlashcardSection } from './components/FlashcardSection';
+import { OnlineSection } from './components/OnlineSection';
+import { ShadowingSection } from './components/ShadowingSection';
+import { SpeakingSection } from './components/SpeakingSection';
+import { AboutModal } from './components/AboutModal';
+import {
+  addCardToVault,
+  countByType,
+  importDelimitedText,
+  isCardOfflineReady,
+  loadAllCards,
+  restoreFromBackupJson,
+  updateCardReview,
+} from './data/vaultDb';
+import { useSpeech } from './hooks/useSpeech';
+import { APP_META, CardType, ReviewRating, StudyCard, TabKey } from './types';
+import {
+  DatabaseBackup,
   Headphones,
-  MessageSquare,
-  Sparkles,
-  Volume2,
-  Search,
-  Play,
-  Pause,
-  Bookmark,
-  CheckCircle2,
-  ChevronLeft,
-  Flame,
-  Trophy,
-  Globe,
-  RotateCcw,
+  Info,
+  Layers,
+  Mic,
+  Podcast,
 } from 'lucide-react';
 
-type TabType = 'dictionary' | 'podcasts' | 'speaking' | 'practice';
-
-interface WordItem {
-  id: number;
-  word: string;
-  phonetic: string;
-  meaning: string;
-  category: string;
-  exampleEn: string;
-  exampleFa: string;
-}
-
-interface PodcastItem {
-  id: number;
-  title: string;
-  subtitle: string;
-  duration: string;
-  level: string;
-  streamUrl: string;
-  transcript: string;
-}
-
-const SAMPLE_WORDS: WordItem[] = [
-  {
-    id: 1,
-    word: 'Resilient',
-    phonetic: '/rɪˈzɪl.jənt/',
-    meaning: 'انعطاف‌پذیر، تاب‌آور، مقاوم در برابر سختی',
-    category: 'B1 · Intermediate',
-    exampleEn: 'She remained resilient despite all the challenges at work.',
-    exampleFa: 'او با وجود تمام چالش‌های محل کار، همچنان مقاوم و تاب‌آور ماند.',
-  },
-  {
-    id: 2,
-    word: 'Hospitality',
-    phonetic: '/ˌhɒs.pɪˈtæl.ə.ti/',
-    meaning: 'مهمان‌نوازی، صنعت هتلداری و کافه‌داری',
-    category: 'Workplace · Café',
-    exampleEn: 'Great hospitality makes every customer feel welcome.',
-    exampleFa: 'مهمان‌نوازی عالی باعث می‌شود هر مشتری احساس خوشایندی داشته باشد.',
-  },
-  {
-    id: 3,
-    word: 'Consistent',
-    phonetic: '/kənˈsɪs.tənt/',
-    meaning: 'پیوسته، منظم، باثبات',
-    category: 'B1 · Daily Habit',
-    exampleEn: 'Consistent daily practice is the key to mastering English.',
-    exampleFa: 'تمرین روزانه و پیوسته کلید تسلط بر زبان انگلیسی است.',
-  },
-  {
-    id: 4,
-    word: 'Steaming',
-    phonetic: '/ˈstiː.mɪŋ/',
-    meaning: 'بخار دادن (شیر)، داغ و بخارآلود',
-    category: 'Barista · Coffee',
-    exampleEn: 'Steaming milk to the right temperature creates silky microfoam.',
-    exampleFa: 'بخار دادن شیر تا دمای مناسب، فوم مخملی و یکدستی ایجاد می‌کند.',
-  },
-];
-
-const PODCAST_STREAMS: PodcastItem[] = [
-  {
-    id: 1,
-    title: '6 Minute English · Daily Life',
-    subtitle: 'تمرین شنیداری و اصطلاحات کاربردی روزمره',
-    duration: '06:15',
-    level: 'Intermediate',
-    streamUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-    transcript: 'Welcome to 6 Minute English. Today we talk about building strong daily habits and improving your speaking confidence step by step.',
-  },
-  {
-    id: 2,
-    title: 'Café & Customer Conversations',
-    subtitle: 'مکالمات واقعی محیط کار و سفارش‌گیری',
-    duration: '04:40',
-    level: 'A2 - B1',
-    streamUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
-    transcript: 'Welcome, please take a seat and scan the QR code from the menu. Press the call button when you are ready to order.',
-  },
-];
-
-const CAFE_SCRIPT = [
-  {
-    en: 'Welcome, please take a seat and scan the QR code from the menu.',
-    fa: 'خوش آمدید، لطفاً بنشینید و کد QR روی منو را اسکن کنید.',
-  },
-  {
-    en: "Press the call button when you're ready to order.",
-    fa: 'هر زمان برای سفارش آماده بودید، دکمه فراخوان را فشار دهید.',
-  },
-  {
-    en: 'Would you like your coffee hot or iced today?',
-    fa: 'امروز قهوه‌تان را گرم میل دارید یا سرد؟',
-  },
-  {
-    en: 'Your order will be ready in just a few minutes.',
-    fa: 'سفارش شما تا چند دقیقه دیگر آماده خواهد شد.',
-  },
-];
-
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabType>('dictionary');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [savedIds, setSavedIds] = useState<number[]>([1, 2]);
-  const [playingPodcastId, setPlayingPodcastId] = useState<number | null>(null);
-  const [audioObj, setAudioObj] = useState<HTMLAudioElement | null>(null);
-  const [flippedCard, setFlippedCard] = useState(false);
-  const [currentCardIdx, setCurrentCardIdx] = useState(0);
+  const [cards, setCards] = useState<StudyCard[]>(() => loadAllCards());
+  const [selectedTab, setSelectedTab] = useState<TabKey>('shadowing');
+  const [speechRate, setSpeechRate] = useState<number>(0.95);
+  const [useUkVoice, setUseUkVoice] = useState<boolean>(false);
+  const [offlineOnlyMode, setOfflineOnlyMode] = useState<boolean>(false);
+  const [showAbout, setShowAbout] = useState<boolean>(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const { speak, stop } = useSpeech(speechRate, useUkVoice);
+
+  const activeCards = useMemo(
+    () => (offlineOnlyMode ? cards.filter(isCardOfflineReady) : cards),
+    [cards, offlineOnlyMode]
+  );
+
+  const totalSentences = useMemo(() => countByType(activeCards, 'SENTENCE'), [activeCards]);
+  const totalVocab = useMemo(() => countByType(activeCards, 'VOCAB'), [activeCards]);
 
   useEffect(() => {
-    return () => {
-      if (audioObj) {
-        audioObj.pause();
-      }
-    };
-  }, [audioObj]);
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 3400);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
-  const speakText = (text: string) => {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-US';
-      utterance.rate = 0.92;
-      window.speechSynthesis.speak(utterance);
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  const sendFeedbackEmail = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(APP_META.FEEDBACK_EMAIL);
+      notify(`ایمیل ${APP_META.FEEDBACK_EMAIL} کپی شد و برنامه ایمیل باز می‌شود.`);
+    } catch {
+      notify(`ایمیل پیشنهادها: ${APP_META.FEEDBACK_EMAIL}`);
     }
+    window.location.href = `mailto:${APP_META.FEEDBACK_EMAIL}?subject=${encodeURIComponent(
+      `پیشنهاد و تغییر برای ${APP_META.APP_NAME}`
+    )}`;
+  }, [notify]);
+
+  const handleTabChange = (tab: TabKey) => {
+    stop();
+    setSelectedTab(tab);
   };
 
-  const togglePodcast = (item: PodcastItem) => {
-    if (playingPodcastId === item.id) {
-      audioObj?.pause();
-      setPlayingPodcastId(null);
-      return;
-    }
-
-    if (audioObj) {
-      audioObj.pause();
-    }
-
-    const newAudio = new Audio(item.streamUrl);
-    newAudio.play().catch(() => {});
-    newAudio.onended = () => setPlayingPodcastId(null);
-    setAudioObj(newAudio);
-    setPlayingPodcastId(item.id);
-  };
-
-  const toggleSaveWord = (id: number) => {
-    setSavedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+  const toggleOfflineMode = (nextOffline: boolean) => {
+    setOfflineOnlyMode(nextOffline);
+    notify(
+      nextOffline
+        ? 'فقط داده‌های آفلاین نمایش داده می‌شوند.'
+        : 'حالت ترکیبی (آفلاین + آنلاین) فعال شد.'
     );
   };
 
-  const filteredWords = SAMPLE_WORDS.filter(
-    (item) =>
-      item.word.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.meaning.includes(searchQuery)
-  );
+  const handleRateCard = (cardId: number, rating: ReviewRating) => {
+    setCards((prev) => updateCardReview(prev, cardId, rating));
+  };
 
-  const activeWord = SAMPLE_WORDS[currentCardIdx];
+  const handleAddCard = (
+    input: Omit<StudyCard, 'id' | 'ease' | 'intervalDays' | 'reps'>
+  ): boolean => {
+    const res = addCardToVault(cards, input);
+    setCards(res.cards);
+    return res.added;
+  };
+
+  const handleImportDelimited = (
+    rawText: string,
+    cardType: CardType,
+    deckName: string
+  ) => {
+    const res = importDelimitedText(cards, rawText, cardType, deckName);
+    setCards(res.cards);
+    return res.added;
+  };
+
+  const handleRestoreBackup = (jsonText: string) => {
+    const res = restoreFromBackupJson(cards, jsonText);
+    setCards(res.cards);
+    return res.restored;
+  };
+
+  const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
+    { key: 'shadowing', label: 'شدوینگ', icon: <Headphones className="w-4 h-4" /> },
+    { key: 'flashcards', label: 'کارت Anki', icon: <Layers className="w-4 h-4" /> },
+    { key: 'speaking', label: 'مکالمه', icon: <Mic className="w-4 h-4" /> },
+    { key: 'online', label: 'آنلاین', icon: <Podcast className="w-4 h-4" /> },
+    { key: 'backup', label: 'بک‌آپ و متن', icon: <DatabaseBackup className="w-4 h-4" /> },
+  ];
 
   return (
-    <div
-      dir="rtl"
-      className="min-h-screen bg-[#060b14] text-slate-100 flex flex-col pb-24 selection:bg-sky-500/30"
-    >
-      {/* Header */}
-      <header className="sticky top-0 z-30 bg-[#060b14]/90 backdrop-blur-xl border-b border-sky-500/15 px-4 py-3.5">
-        <div className="max-w-xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-lg shadow-sky-500/25">
-              <Globe className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-white">
-                iman<span className="text-sky-400">.english</span>
-              </h1>
-              <p className="text-xs text-slate-400">مسیر هوشمند تسلط بر انگلیسی</p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-[#070C18] text-[#F8FAFC] flex flex-col pb-20 md:pb-10">
+      {/* Top Navigation Bar (Strict 3-zone contract) */}
+      <header className="sticky top-0 z-30 bg-[#0B1324]/95 backdrop-blur-md border-b border-[#1E2E4A]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+          <button
+            type="button"
+            onClick={() => handleTabChange('shadowing')}
+            className="font-en text-lg font-extrabold tracking-tight text-[#38BDF8] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {APP_META.APP_NAME}
+          </button>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-slate-900/90 border border-amber-500/25 px-3 py-1.5 rounded-xl">
-              <Flame className="w-4 h-4 text-amber-400" />
-              <span className="text-xs font-bold text-amber-300">12 روز</span>
-            </div>
-            <div className="flex items-center gap-1.5 bg-slate-900/90 border border-sky-500/25 px-3 py-1.5 rounded-xl">
-              <Trophy className="w-4 h-4 text-sky-400" />
-              <span className="text-xs font-bold text-sky-300">B1</span>
-            </div>
-          </div>
+          <nav className="hidden md:flex items-center gap-6" aria-label="ناوبری اصلی">
+            {navItems.map((item) => {
+              const active = selectedTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleTabChange(item.key)}
+                  className={`py-1.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 cursor-pointer ${
+                    active
+                      ? 'text-[#38BDF8] border-[#38BDF8]'
+                      : 'text-[#94A3B8] border-transparent hover:text-[#F8FAFC]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => setShowAbout(true)}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#111B2E] hover:bg-[#1A2942] border border-[#233656] text-xs font-semibold text-[#F8FAFC] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Info className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <span>راهنما و درباره</span>
+          </button>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-5 space-y-5">
-        {/* Banner Card */}
-        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-600/25 via-blue-900/30 to-slate-900 border border-sky-400/20 p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1.5">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/20">
-                <Sparkles className="w-3.5 h-3.5" />
-                تمرین روزانه فعال
-              </span>
-              <h2 className="text-base font-bold text-white pt-1">
-                واژگان کاربردی و مکالمه حرفه‌ای
-              </h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                تلفظ دقیق، پادکست‌های شنیداری و تمرین جملات واقعی محیط کار در یک محیط یکپارچه.
-              </p>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {/* Workspace Hero & Accent Toolbar */}
+        <section className="bg-[#111B2E] border border-[#1E2E4A] rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-base sm:text-lg font-bold text-[#F8FAFC]">
+              خوش آمدید به <span className="font-en text-[#38BDF8]">{APP_META.APP_NAME}</span>
+            </h1>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#94A3B8] tabular-nums">
+              <span className="text-[#F59E0B] font-medium">توسط {APP_META.AUTHOR}</span>
+              <span aria-hidden="true">·</span>
+              <span>{APP_META.FREE_TAG}</span>
+              <span aria-hidden="true">·</span>
+              <span>{totalSentences} جمله شدوینگ</span>
+              <span aria-hidden="true">·</span>
+              <span>{totalVocab} لغت و اصطلاح</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-en text-[#38BDF8]">{APP_META.FEEDBACK_EMAIL}</span>
+            </div>
+          </div>
+
+          {/* Offline Switch & Voice Accent Switcher */}
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => toggleOfflineMode(!offlineOnlyMode)}
+              className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                offlineOnlyMode
+                  ? 'bg-[#F59E0B]/15 border-[#F59E0B] text-[#F59E0B]'
+                  : 'bg-[#0B1324] border-[#1E2E4A] text-[#38BDF8] hover:border-[#38BDF8]'
+              }`}
+            >
+              {offlineOnlyMode ? 'حالت مخزن آفلاین: روشن' : 'حالت ترکیبی (آفلاین + آنلاین)'}
+            </button>
+
+            <div className="inline-flex items-center gap-1 p-1 bg-[#0B1324] border border-[#1E2E4A] rounded-xl">
+              <button
+                type="button"
+                onClick={() => setUseUkVoice(false)}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  !useUkVoice
+                    ? 'bg-[#22C55E] text-[#070C18]'
+                    : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                }`}
+              >
+                لهجه US
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseUkVoice(true)}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  useUkVoice
+                    ? 'bg-[#22C55E] text-[#070C18]'
+                    : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                }`}
+              >
+                لهجه UK
+              </button>
             </div>
           </div>
         </section>
 
-        {/* TAB 1: DICTIONARY */}
-        {activeTab === 'dictionary' && (
-          <div className="space-y-4">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="جستجوی لغت انگلیسی یا معنی فارسی..."
-                className="w-full bg-slate-900/90 border border-slate-800 focus:border-sky-500/60 rounded-2xl py-3 pr-10 pl-4 text-sm text-white placeholder:text-slate-500 outline-none transition"
-              />
-            </div>
-
-            <div className="space-y-3">
-              {filteredWords.map((item) => {
-                const isSaved = savedIds.includes(item.id);
-                return (
-                  <div
-                    key={item.id}
-                    className="rounded-2xl bg-slate-900/75 border border-slate-800/90 hover:border-sky-500/30 p-4 transition space-y-3"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-2.5">
-                          <h3
-                            dir="ltr"
-                            className="text-lg font-bold text-sky-400 tracking-wide"
-                          >
-                            {item.word}
-                          </h3>
-                          <span
-                            dir="ltr"
-                            className="text-xs text-slate-400 font-mono"
-                          >
-                            {item.phonetic}
-                          </span>
-                        </div>
-                        <p className="text-sm text-slate-200 font-medium mt-1">
-                          {item.meaning}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => speakText(item.word)}
-                          className="p-2 rounded-xl bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 transition"
-                          title="شنیدن تلفظ"
-                        >
-                          <Volume2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => toggleSaveWord(item.id)}
-                          className={`p-2 rounded-xl transition ${
-                            isSaved
-                              ? 'bg-amber-500/20 text-amber-400'
-                              : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                          title="ذخیره لغت"
-                        >
-                          <Bookmark className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl bg-[#070d19] border border-slate-800/80 p-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p
-                          dir="ltr"
-                          className="text-xs text-slate-200 leading-relaxed text-left flex-1"
-                        >
-                          {item.exampleEn}
-                        </p>
-                        <button
-                          onClick={() => speakText(item.exampleEn)}
-                          className="text-sky-400 hover:text-sky-300 shrink-0"
-                        >
-                          <Volume2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <p className="text-xs text-slate-400">{item.exampleFa}</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+        {/* Active Tab View */}
+        {selectedTab === 'shadowing' && (
+          <ShadowingSection
+            cards={activeCards}
+            speechRate={speechRate}
+            onRateChange={setSpeechRate}
+            speak={speak}
+            stopSpeech={stop}
+            onNotify={notify}
+          />
         )}
 
-        {/* TAB 2: PODCASTS */}
-        {activeTab === 'podcasts' && (
-          <div className="space-y-3.5">
-            <h3 className="text-sm font-bold text-slate-200 px-1">
-              پادکست‌های تقویت مهارت شنیداری (Listening)
-            </h3>
-
-            {PODCAST_STREAMS.map((podcast) => {
-              const isPlaying = playingPodcastId === podcast.id;
-              return (
-                <div
-                  key={podcast.id}
-                  className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 space-y-3"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-md">
-                        {podcast.level} · {podcast.duration}
-                      </span>
-                      <h4
-                        dir="ltr"
-                        className="text-base font-bold text-white text-left"
-                      >
-                        {podcast.title}
-                      </h4>
-                      <p className="text-xs text-slate-400">{podcast.subtitle}</p>
-                    </div>
-
-                    <button
-                      onClick={() => togglePodcast(podcast)}
-                      className="w-12 h-12 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center shadow-lg shadow-sky-500/25 shrink-0 transition"
-                    >
-                      {isPlaying ? (
-                        <Pause className="w-5 h-5 fill-current" />
-                      ) : (
-                        <Play className="w-5 h-5 fill-current ml-0.5" />
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="rounded-xl bg-[#070d19] border border-slate-800/80 p-3">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[11px] text-slate-400">متن فایل صوتی (Transcript)</span>
-                      <button
-                        onClick={() => speakText(podcast.transcript)}
-                        className="text-xs text-sky-400 flex items-center gap-1"
-                      >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        خوانش متن
-                      </button>
-                    </div>
-                    <p
-                      dir="ltr"
-                      className="text-xs text-slate-300 leading-relaxed text-left"
-                    >
-                      {podcast.transcript}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        {selectedTab === 'flashcards' && (
+          <FlashcardSection
+            cards={activeCards}
+            speak={speak}
+            onRateCard={handleRateCard}
+          />
         )}
 
-        {/* TAB 3: SPEAKING & WORKPLACE */}
-        {activeTab === 'speaking' && (
-          <div className="space-y-3.5">
-            <div className="flex items-center justify-between px-1">
-              <h3 className="text-sm font-bold text-slate-200">
-                مکالمه و خوش‌آمدگویی در کافه (Shadowing)
-              </h3>
-              <span className="text-xs text-sky-400">روی صدا بزن و تکرار کن</span>
-            </div>
-
-            {CAFE_SCRIPT.map((line, index) => (
-              <div
-                key={index}
-                className="rounded-2xl bg-slate-900/80 border border-slate-800 p-4 space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <p
-                    dir="ltr"
-                    className="text-sm font-semibold text-white leading-relaxed text-left flex-1"
-                  >
-                    {line.en}
-                  </p>
-                  <button
-                    onClick={() => speakText(line.en)}
-                    className="p-2.5 rounded-xl bg-sky-500/15 text-sky-400 hover:bg-sky-500/25 shrink-0 transition"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-xs text-slate-400 border-t border-slate-800/80 pt-2">
-                  {line.fa}
-                </p>
-              </div>
-            ))}
-          </div>
+        {selectedTab === 'speaking' && (
+          <SpeakingSection
+            cards={activeCards}
+            useUkVoice={useUkVoice}
+            speak={speak}
+          />
         )}
 
-        {/* TAB 4: FLASHCARD PRACTICE */}
-        {activeTab === 'practice' && activeWord && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs text-slate-400">
-                کارت {currentCardIdx + 1} از {SAMPLE_WORDS.length}
-              </span>
-              <button
-                onClick={() => {
-                  setCurrentCardIdx(0);
-                  setFlippedCard(false);
-                }}
-                className="text-xs text-sky-400 flex items-center gap-1"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                شروع مجدد
-              </button>
-            </div>
+        {selectedTab === 'online' && (
+          <OnlineSection
+            offlineOnlyMode={offlineOnlyMode}
+            onEnableHybrid={() => toggleOfflineMode(false)}
+            onAddCard={handleAddCard}
+            onNotify={notify}
+            onSendFeedback={sendFeedbackEmail}
+            speak={speak}
+          />
+        )}
 
-            <div
-              onClick={() => setFlippedCard(!flippedCard)}
-              className="min-h-[240px] rounded-3xl bg-gradient-to-b from-slate-900 to-[#091224] border border-sky-500/30 p-6 flex flex-col items-center justify-center text-center cursor-pointer shadow-xl transition"
-            >
-              {!flippedCard ? (
-                <div className="space-y-3">
-                  <span className="text-xs px-3 py-1 rounded-full bg-sky-500/15 text-sky-300">
-                    {activeWord.category}
-                  </span>
-                  <h3 dir="ltr" className="text-3xl font-extrabold text-white">
-                    {activeWord.word}
-                  </h3>
-                  <p dir="ltr" className="text-sm text-slate-400 font-mono">
-                    {activeWord.phonetic}
-                  </p>
-                  <p className="text-xs text-sky-400 pt-4">
-                    برای دیدن معنی و مثال ضربه بزنید
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <h4 className="text-lg font-bold text-sky-400">
-                    {activeWord.meaning}
-                  </h4>
-                  <p dir="ltr" className="text-sm text-slate-200">
-                    {activeWord.exampleEn}
-                  </p>
-                  <p className="text-xs text-slate-400">{activeWord.exampleFa}</p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => speakText(activeWord.word)}
-                className="flex-1 py-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-sky-400 font-semibold text-sm flex items-center justify-center gap-2"
-              >
-                <Volume2 className="w-4 h-4" />
-                تلفظ لغت
-              </button>
-              <button
-                onClick={() => {
-                  setFlippedCard(false);
-                  setCurrentCardIdx((prev) => (prev + 1) % SAMPLE_WORDS.length);
-                }}
-                className="flex-1 py-3.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-1.5 transition"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                کارت بعدی
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+        {selectedTab === 'backup' && (
+          <BackupSection
+            cards={cards}
+            onImportDelimited={handleImportDelimited}
+            onRestoreBackup={handleRestoreBackup}
+            onNotify={notify}
+          />
         )}
       </main>
 
-      {/* Bottom Navigation */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#060b14]/95 backdrop-blur-xl border-t border-slate-800/90 px-2 py-2">
-        <div className="max-w-xl mx-auto grid grid-cols-4 gap-1">
-          <button
-            onClick={() => setActiveTab('dictionary')}
-            className={`flex flex-col items-center justify-center py-2 rounded-2xl text-xs font-medium transition ${
-              activeTab === 'dictionary'
-                ? 'bg-sky-500/15 text-sky-400'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <BookOpen className="w-5 h-5 mb-1" />
-            دیکشنری
-          </button>
-
-          <button
-            onClick={() => setActiveTab('podcasts')}
-            className={`flex flex-col items-center justify-center py-2 rounded-2xl text-xs font-medium transition ${
-              activeTab === 'podcasts'
-                ? 'bg-sky-500/15 text-sky-400'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Headphones className="w-5 h-5 mb-1" />
-            پادکست
-          </button>
-
-          <button
-            onClick={() => setActiveTab('speaking')}
-            className={`flex flex-col items-center justify-center py-2 rounded-2xl text-xs font-medium transition ${
-              activeTab === 'speaking'
-                ? 'bg-sky-500/15 text-sky-400'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <MessageSquare className="w-5 h-5 mb-1" />
-            مکالمه
-          </button>
-
-          <button
-            onClick={() => setActiveTab('practice')}
-            className={`flex flex-col items-center justify-center py-2 rounded-2xl text-xs font-medium transition ${
-              activeTab === 'practice'
-                ? 'bg-sky-500/15 text-sky-400'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sparkles className="w-5 h-5 mb-1" />
-            فلش‌کارت
-          </button>
-        </div>
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="ناوبری موبایل"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0B1324]/95 backdrop-blur-md border-t border-[#1E2E4A] grid grid-cols-5 h-16"
+      >
+        {navItems.map((item) => {
+          const active = selectedTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => handleTabChange(item.key)}
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                active ? 'text-[#38BDF8]' : 'text-[#94A3B8]'
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </nav>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-xl bg-[#1A2942] border border-[#38BDF8]/50 text-[#F8FAFC] text-xs sm:text-sm font-medium shadow-xl whitespace-nowrap max-w-[90vw] truncate"
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* About / Guide Modal */}
+      <AboutModal
+        open={showAbout}
+        onClose={() => setShowAbout(false)}
+        onSendFeedback={sendFeedbackEmail}
+        onOpenBackup={() => handleTabChange('backup')}
+      />
     </div>
   );
 }
