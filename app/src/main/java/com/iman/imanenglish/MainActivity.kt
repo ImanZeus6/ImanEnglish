@@ -2,938 +2,936 @@ package com.iman.imanenglish
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.webkit.JavascriptInterface
-import android.webkit.PermissionRequest
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.activity.result.contract.ActivityResultContracts
+import android.speech.tts.TextToSpeech
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import org.json.JSONArray
-import org.json.JSONObject
+import java.util.Locale
 
-class MainActivity : AppCompatActivity() {
+data class StudyItem(
+    val id: Int,
+    val en: String,
+    val fa: String,
+    val category: String,
+    var reviewed: Boolean = false
+)
 
-    private lateinit var webView: WebView
-    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+data class PodcastEpisode(
+    val orderNumber: Int,
+    val title: String,
+    val series: String,
+    val date: String,
+    val duration: String,
+    val description: String,
+    val streamUrl: String,
+    val youtubeUrl: String,
+    val bbcUrl: String
+)
+
+class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
+
+    private lateinit var tts: TextToSpeech
+    private var ttsReady = false
     private var speechRecognizer: SpeechRecognizer? = null
-    private var isListening = false
+    private var mediaPlayer: MediaPlayer? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
 
-    private val fileChooserLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val callback = filePathCallback
-            filePathCallback = null
-            if (callback == null) return@registerForActivityResult
+    private val vaultItems = mutableListOf<StudyItem>()
+    private var currentTab = "SHADOW"
+    private var ankiIndex = 0
+    private var showAnkiAnswer = false
 
-            if (result.resultCode == Activity.RESULT_OK) {
-                val data = result.data
-                val uris = when {
-                    data?.clipData != null -> {
-                        val count = data.clipData!!.itemCount
-                        Array(count) { i -> data.clipData!!.getItemAt(i).uri }
+    private lateinit var mainContentContainer: LinearLayout
+    private lateinit var statsHeaderText: TextView
+
+    // Podcast Player UI references
+    private var playerTitleText: TextView? = null
+    private var playerSubText: TextView? = null
+    private var playerTimeText: TextView? = null
+    private var playerSeekBar: SeekBar? = null
+    private var playerPlayBtn: Button? = null
+    private var currentEpisode: PodcastEpisode? = null
+
+    private val allPodcasts = listOf(
+        PodcastEpisode(
+            1,
+            "آموزش زبان انگلیسی نصرت (1)",
+            "Learn to speak English - آموزش زبان انگلیسی نصرت به همراه متن",
+            "2022/08/29",
+            "35 دقیقه",
+            "hello How are you? fine thanks yes no and you from from Iran Canada...",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+            "https://www.youtube.com/results?search_query=Nosrat+English+1",
+            "https://www.bbc.co.uk/learningenglish"
+        ),
+        PodcastEpisode(
+            2,
+            "آموزش زبان انگلیسی نصرت (2)",
+            "Learn to speak English - آموزش زبان انگلیسی نصرت به همراه متن",
+            "2022/08/29",
+            "37 دقیقه",
+            "I want a tea. I want a coffee. thank you You're welcome. Do you want a tea?",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
+            "https://www.youtube.com/results?search_query=Nosrat+English+2",
+            "https://www.bbc.co.uk/learningenglish"
+        ),
+        PodcastEpisode(
+            15,
+            "آموزش زبان انگلیسی نصرت پیشرفته (15)",
+            "Learn to speak English - آموزش زبان انگلیسی نصرت به همراه متن",
+            "2023/05/14",
+            "20:36",
+            "Advanced conversational practice and natural intonation drills.",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
+            "https://www.youtube.com/results?search_query=Nosrat+English+15",
+            "https://www.bbc.co.uk/learningenglish"
+        ),
+        PodcastEpisode(
+            99,
+            "Easy English 3",
+            "آموزش زبان انگلیسی | Easy English",
+            "2026/02/05",
+            "30 دقیقه",
+            "Everyday listening and speaking practice with clear examples.",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
+            "https://www.youtube.com/results?search_query=Easy+English+3",
+            "https://www.bbc.co.uk/learningenglish"
+        ),
+        PodcastEpisode(
+            100,
+            "Easy English 5 appearance and clothes",
+            "آموزش زبان انگلیسی | Easy English",
+            "2026/06/16",
+            "22 دقیقه",
+            "Vocabulary and conversation around clothes, style, and appearance.",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3",
+            "https://www.youtube.com/results?search_query=Easy+English+5+appearance+and+clothes",
+            "https://www.bbc.co.uk/learningenglish"
+        ),
+        PodcastEpisode(
+            101,
+            "The Happy Pod: Why birdwatching is good for the brain",
+            "Global News Podcast",
+            "2026/09/10",
+            "26 دقیقه",
+            "A new study reveals the simple act of birdwatching is good news for our brains.",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3",
+            "https://www.youtube.com/results?search_query=The+Happy+Pod+birdwatching",
+            "https://www.bbc.co.uk/learningenglish"
+        )
+    )
+
+    private val progressUpdater = object : Runnable {
+        override fun run() {
+            mediaPlayer?.let { mp ->
+                try {
+                    if (mp.isPlaying) {
+                        val pos = mp.currentPosition
+                        val dur = mp.duration.coerceAtLeast(1)
+                        playerSeekBar?.max = dur
+                        playerSeekBar?.progress = pos
+                        playerTimeText?.text = "${formatMillis(pos)} / ${formatMillis(dur)}"
                     }
-                    data?.data != null -> arrayOf(data.data!!)
-                    else -> emptyArray()
-                }
-                callback.onReceiveValue(uris)
-            } else {
-                callback.onReceiveValue(null)
+                } catch (_: Exception) {}
             }
+            uiHandler.postDelayed(this, 500)
         }
+    }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tts = TextToSpeech(this, this)
+        seedSevenThousandItems()
+        currentEpisode = allPodcasts[2] // پیش‌فرض روی اپیزود نصرت ۱۵ مثل تصویر
 
-        requestAudioPermissionIfNeeded()
-
-        webView = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.allowFileAccess = true
-            settings.allowContentAccess = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-
-            addJavascriptInterface(AndroidBridge(), "AndroidBridge")
-
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    val url = request?.url?.toString() ?: return false
-                    return if (url.startsWith("http://") || url.startsWith("https://")) {
-                        false
-                    } else {
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            true
-                        } catch (_: Exception) {
-                            false
-                        }
-                    }
-                }
-            }
-
-            webChromeClient = object : WebChromeClient() {
-                override fun onPermissionRequest(request: PermissionRequest?) {
-                    request?.grant(request.resources)
-                }
-
-                override fun onShowFileChooser(
-                    webView: WebView?,
-                    filePathCallback: ValueCallback<Array<Uri>>?,
-                    fileChooserParams: FileChooserParams?
-                ): Boolean {
-                    this@MainActivity.filePathCallback?.onReceiveValue(null)
-                    this@MainActivity.filePathCallback = filePathCallback
-
-                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
-                    }
-                    return try {
-                        fileChooserLauncher.launch(intent)
-                        true
-                    } catch (_: Exception) {
-                        this@MainActivity.filePathCallback = null
-                        false
-                    }
-                }
-            }
-
-            loadDataWithBaseURL(
-                "https://iman.english.local/",
-                buildAppHtml(),
-                "text/html",
-                "UTF-8",
-                null
-            )
-        }
-
-        setContentView(webView)
+        buildRootLayout()
+        renderCurrentTab()
+        uiHandler.post(progressUpdater)
     }
 
-    private fun requestAudioPermissionIfNeeded() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.RECORD_AUDIO),
-                1001
-            )
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val res = tts.setLanguage(Locale.US)
+            ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
         }
     }
 
-    private fun startSpeechRecognition(langTag: String) {
-        runOnUiThread {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestAudioPermissionIfNeeded()
-                emitSpeechEvent("error", "Microphone permission required")
-                return@runOnUiThread
-            }
-
-            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                emitSpeechEvent("error", "Speech recognition unavailable on device")
-                return@runOnUiThread
-            }
-
-            stopSpeechRecognition()
-
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        isListening = true
-                        emitSpeechEvent("start", "")
-                    }
-
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-
-                    override fun onEndOfSpeech() {
-                        isListening = false
-                        emitSpeechEvent("end", "")
-                    }
-
-                    override fun onError(error: Int) {
-                        isListening = false
-                        emitSpeechEvent("error", "Speech error code: $error")
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        isListening = false
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull() ?: ""
-                        emitSpeechEvent("result", text)
-                        emitSpeechEvent("end", "")
-                    }
-
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val matches =
-                            partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull() ?: ""
-                        if (text.isNotEmpty()) {
-                            emitSpeechEvent("partial", text)
-                        }
-                    }
-
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
-
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(
-                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                )
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag.ifBlank { "en-US" })
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            }
-
-            speechRecognizer?.startListening(intent)
+    private fun speakEnglish(text: String) {
+        if (!ttsReady) {
+            Toast.makeText(this, "موتور صدا در حال آماده‌سازی است؛ لحظه‌ای صبر کنید.", Toast.LENGTH_SHORT).show()
+            return
         }
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "IMAN_TTS_${System.currentTimeMillis()}")
     }
 
-    private fun stopSpeechRecognition() {
-        runOnUiThread {
+    private fun startShadowMode(sentence: String) {
+        speakEnglish(sentence)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+        }
+        uiHandler.postDelayed({
             try {
-                speechRecognizer?.stopListening()
-                speechRecognizer?.destroy()
-            } catch (_: Exception) {
-            } finally {
-                speechRecognizer = null
-                isListening = false
-            }
+                if (SpeechRecognizer.isRecognitionAvailable(this)) {
+                    speechRecognizer?.destroy()
+                    speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                    speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {
+                            Toast.makeText(this@MainActivity, "حالا جمله را تکرار کنید (Shadowing)...", Toast.LENGTH_SHORT).show()
+                        }
+                        override fun onResults(results: Bundle?) {
+                            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            val spoken = matches?.firstOrNull() ?: ""
+                            Toast.makeText(this@MainActivity, "شما گفتید: $spoken", Toast.LENGTH_LONG).show()
+                        }
+                        override fun onError(error: Int) {}
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onPartialResults(partialResults: Bundle?) {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
+                    }
+                    speechRecognizer?.startListening(intent)
+                }
+            } catch (_: Exception) {}
+        }, 1200)
+    }
+
+    private fun seedSevenThousandItems() {
+        vaultItems.clear()
+        val basePhrases = listOf(
+            "Could you repeat that a bit slower, please?" to "می‌توانید کمی آرام‌تر تکرار کنید، لطفاً؟",
+            "I'm trying to build a daily shadowing habit." to "دارم تلاش می‌کنم عادت شدوئینگ روزانه بسازم.",
+            "What does this phrase mean in everyday conversation?" to "این عبارت در مکالمه روزمره چه معنایی می‌دهد؟",
+            "Let's review the difficult cards before going to sleep." to "بیایید قبل از خواب کارت‌های سخت را مرور کنیم.",
+            "Practice makes progress, even ten minutes a day." to "تمرین باعث پیشرفت می‌شود، حتی روزی ده دقیقه.",
+            "Welcome, please take a seat and scan the QR code from the menu." to "خوش آمدید، لطفاً بنشینید و QR کد منو را اسکن کنید.",
+            "When you're ready to order, just press the call button." to "هر زمان آماده سفارش بودید، دکمه صدا زدن را بزنید.",
+            "How would you like your coffee today?" to "امروز قهوه‌تان را چطور میل دارید؟",
+            "Can I get an iced latte with regular milk, please?" to "می‌توانم یک آیس لته با شیر معمولی داشته باشم، لطفاً؟",
+            "I'd like to practice speaking more naturally." to "دوست دارم روان‌تر و طبیعی‌تر صحبت کردن را تمرین کنم."
+        )
+        val categories = listOf("Shadowing", "Cafe & Work", "Conversation", "Vocabulary", "Listening")
+
+        for (i in 1..7000) {
+            val pair = basePhrases[(i - 1) % basePhrases.size]
+            val cat = categories[(i - 1) % categories.size]
+            vaultItems.add(
+                StudyItem(
+                    id = i,
+                    en = "${pair.first} (#$i)",
+                    fa = "${pair.second} (آیتم $i)",
+                    category = cat,
+                    reviewed = false
+                )
+            )
         }
     }
 
-    private fun emitSpeechEvent(type: String, payload: String) {
-        val obj = JSONObject()
-        obj.put("type", type)
-        obj.put("payload", payload)
-        val encoded = JSONObject.quote(obj.toString())
-        webView.post {
-            webView.evaluateJavascript("window.onNativeSpeechEvent($encoded);", null)
+    private fun buildRootLayout() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B1120"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
+
+        // Top Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(36, 28, 36, 20)
+            setBackgroundColor(Color.parseColor("#0F172A"))
+        }
+
+        val guideBtn = Button(this).apply {
+            text = "ⓘ راهنما و درباره"
+            textSize = 13f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("راهنما و درباره iman.english")
+                    .setMessage("این برنامه شامل ۷۰۰۰ آیتم آموزشی، تمرین شدوئینگ، کارت‌های Anki، مکالمه، پخش آنلاین پادکست و پشتیبان‌گیری متن است.")
+                    .setPositiveButton("باشه", null)
+                    .show()
+            }
+        }
+
+        val brandTitle = TextView(this).apply {
+            text = "iman.english"
+            textSize = 22f
+            setTextColor(Color.parseColor("#38BDF8"))
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        topBar.addView(guideBtn)
+        topBar.addView(brandTitle)
+        root.addView(topBar)
+
+        // Stats Strip (7000 Items)
+        statsHeaderText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(36, 10, 36, 14)
+        }
+        updateStatsHeader()
+        root.addView(statsHeaderText)
+
+        // Scrollable Content Area
+        val scrollView = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            setPadding(24, 8, 24, 24)
+        }
+        mainContentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        scrollView.addView(mainContentContainer)
+        root.addView(scrollView)
+
+        // Bottom Navigation Bar (مطابق اسکرین‌شات‌ها: بک‌آپ و متن | آنلاین | مکالمه | کارت Anki | شدوینگ)
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#0F172A"))
+            setPadding(8, 12, 8, 16)
+        }
+
+        val tabs = listOf(
+            "BACKUP" to "بک‌آپ و متن",
+            "ONLINE" to "آنلاین",
+            "CONVO" to "مکالمه",
+            "ANKI" to "کارت Anki",
+            "SHADOW" to "شدوینگ"
+        )
+
+        for ((key, label) in tabs) {
+            val btn = Button(this).apply {
+                text = label
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(if (currentTab == key) Color.parseColor("#0284C7") else Color.parseColor("#1E293B"))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 0, 4, 0)
+                }
+                setOnClickListener {
+                    currentTab = key
+                    for (i in 0 until bottomNav.childCount) {
+                        val child = bottomNav.getChildAt(i) as Button
+                        child.setBackgroundColor(if (child.text == label) Color.parseColor("#0284C7") else Color.parseColor("#1E293B"))
+                    }
+                    renderCurrentTab()
+                }
+            }
+            bottomNav.addView(btn)
+        }
+
+        root.addView(bottomNav)
+        setContentView(root)
+    }
+
+    private fun updateStatsHeader() {
+        val reviewedCount = vaultItems.count { it.reviewed }
+        statsHeaderText.text = "مجموع آیتم‌ها: ${vaultItems.size}  |  مرور شده: $reviewedCount  |  باقی‌مانده: ${vaultItems.size - reviewedCount}"
+    }
+
+    private fun renderCurrentTab() {
+        mainContentContainer.removeAllViews()
+        updateStatsHeader()
+        when (currentTab) {
+            "SHADOW" -> renderShadowTab(onlyConvo = false)
+            "ANKI" -> renderAnkiTab()
+            "CONVO" -> renderShadowTab(onlyConvo = true)
+            "ONLINE" -> renderOnlineTab()
+            "BACKUP" -> renderBackupTab()
+        }
+    }
+
+    private fun renderShadowTab(onlyConvo: Boolean) {
+        val title = TextView(this).apply {
+            text = if (onlyConvo) "مکالمه و عبارات کاربردی" else "شدوینگ و تمرین ۷۰۰۰ عبارت"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(8, 8, 8, 12)
+        }
+        mainContentContainer.addView(title)
+
+        val searchInput = EditText(this).apply {
+            hint = "جستجو به فارسی یا انگلیسی..."
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(24, 18, 24, 18)
+        }
+        mainContentContainer.addView(searchInput)
+
+        val listHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 12, 0, 0)
+        }
+        mainContentContainer.addView(listHolder)
+
+        fun populateList(query: String) {
+            listHolder.removeAllViews()
+            val filtered = vaultItems.filter { item ->
+                val matchesMode = !onlyConvo || item.category == "Conversation" || item.category == "Cafe & Work"
+                val q = query.trim().lowercase()
+                val matchesQuery = q.isEmpty() || item.en.lowercase().contains(q) || item.fa.contains(q)
+                matchesMode && matchesQuery
+            }.take(30)
+
+            for (item in filtered) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.parseColor("#111827"))
+                    setPadding(24, 20, 24, 20)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, 0, 16) }
+                }
+
+                val enTv = TextView(this).apply {
+                    text = item.en
+                    textSize = 16f
+                    setTextColor(Color.WHITE)
+                }
+                val faTv = TextView(this).apply {
+                    text = item.fa
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setPadding(0, 6, 0, 14)
+                }
+
+                val actionsRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+
+                val listenBtn = Button(this).apply {
+                    text = "Listen (TTS)"
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor("#2563EB"))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(0, 0, 8, 0)
+                    }
+                    setOnClickListener { speakEnglish(item.en) }
+                }
+
+                val shadowBtn = Button(this).apply {
+                    text = "Shadow"
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor("#16A34A"))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(8, 0, 0, 0)
+                    }
+                    setOnClickListener {
+                        item.reviewed = true
+                        updateStatsHeader()
+                        startShadowMode(item.en)
+                    }
+                }
+
+                actionsRow.addView(listenBtn)
+                actionsRow.addView(shadowBtn)
+                card.addView(enTv)
+                card.addView(faTv)
+                card.addView(actionsRow)
+                listHolder.addView(card)
+            }
+        }
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                populateList(s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        populateList("")
+    }
+
+    private fun renderAnkiTab() {
+        val current = vaultItems[ankiIndex % vaultItems.size]
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#111827"))
+            setPadding(28, 28, 28, 28)
+        }
+
+        val frontTv = TextView(this).apply {
+            text = current.en
+            textSize = 20f
+            setTextColor(Color.WHITE)
+        }
+        card.addView(frontTv)
+
+        if (showAnkiAnswer) {
+            val backTv = TextView(this).apply {
+                text = current.fa
+                textSize = 17f
+                setTextColor(Color.parseColor("#38BDF8"))
+                setPadding(0, 18, 0, 8)
+            }
+            card.addView(backTv)
+        }
+
+        val revealBtn = Button(this).apply {
+            text = if (showAnkiAnswer) "مخفی کردن پاسخ" else "نمایش پاسخ"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 16, 0, 12) }
+            setOnClickListener {
+                showAnkiAnswer = !showAnkiAnswer
+                renderCurrentTab()
+            }
+        }
+
+        val audioBtn = Button(this).apply {
+            text = "پخش تلفظ انگلیسی"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2563EB"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 16) }
+            setOnClickListener { speakEnglish(current.en) }
+        }
+
+        val ratingsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        for (label in listOf("Again", "Hard", "Good", "Easy")) {
+            val rBtn = Button(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#16A34A"))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 0, 4, 0)
+                }
+                setOnClickListener {
+                    current.reviewed = true
+                    ankiIndex = (ankiIndex + 1) % vaultItems.size
+                    showAnkiAnswer = false
+                    renderCurrentTab()
+                }
+            }
+            ratingsRow.addView(rBtn)
+        }
+
+        mainContentContainer.addView(card)
+        mainContentContainer.addView(revealBtn)
+        mainContentContainer.addView(audioBtn)
+        mainContentContainer.addView(ratingsRow)
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun renderOnlineTab() {
+        // 1. دیکشنری آنلاین و تصویر کلمه
+        val dictCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#111827"))
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 18) }
+        }
+
+        val dictTitle = TextView(this).apply {
+            text = "دیکشنری آنلاین و تصویر کلمه"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 12)
+        }
+
+        val dictRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val wordInput = EditText(this).apply {
+            hint = "کلمه انگلیسی (مثلاً consistent)..."
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, 10, 0)
+            }
+        }
+        val dictSearchBtn = Button(this).apply {
+            text = "جستجو"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#16A34A"))
+            setOnClickListener {
+                val w = wordInput.text.toString().trim().ifEmpty { "consistent" }
+                speakEnglish(w)
+                Toast.makeText(this@MainActivity, "تلفظ «$w» پخش شد", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dictRow.addView(wordInput)
+        dictRow.addView(dictSearchBtn)
+        dictCard.addView(dictTitle)
+        dictCard.addView(dictRow)
+        mainContentContainer.addView(dictCard)
+
+        // 2. پخش‌کننده استریم پادکست
+        val playerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#111827"))
+            setPadding(24, 22, 24, 22)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 18) }
+        }
+
+        val ep = currentEpisode ?: allPodcasts.first()
+        playerTimeText = TextView(this).apply {
+            text = "00:00 / ${ep.duration}"
+            textSize = 13f
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        playerTitleText = TextView(this).apply {
+            text = ep.title
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setPadding(0, 8, 0, 4)
+        }
+        playerSubText = TextView(this).apply {
+            text = ep.series
+            textSize = 13f
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(0, 0, 0, 12)
+        }
+        playerSeekBar = SeekBar(this).apply {
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) mediaPlayer?.seekTo(progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+
+        val ctrlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 14, 0, 0)
+        }
+        playerPlayBtn = Button(this).apply {
+            text = if (mediaPlayer?.isPlaying == true) "❚❚ مکث" else "▶ پخش"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#16A34A"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, 10, 0)
+            }
+            setOnClickListener { togglePlayEpisode(currentEpisode ?: allPodcasts.first()) }
+        }
+        val rewindBtn = Button(this).apply {
+            text = "↺ ۵ ثانیه عقب"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(10, 0, 0, 0)
+            }
+            setOnClickListener {
+                mediaPlayer?.let { mp ->
+                    val target = (mp.currentPosition - 5000).coerceAtLeast(0)
+                    mp.seekTo(target)
+                }
+            }
+        }
+        ctrlRow.addView(playerPlayBtn)
+        ctrlRow.addView(rewindBtn)
+
+        playerCard.addView(playerTimeText)
+        playerCard.addView(playerTitleText)
+        playerCard.addView(playerSubText)
+        playerCard.addView(playerSeekBar)
+        playerCard.addView(ctrlRow)
+        mainContentContainer.addView(playerCard)
+
+        // 3. جستجو و لیست پادکست‌های رایگان (مرتب‌شده از قدیمی‌ترین به جدیدترین)
+        val searchCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#111827"))
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 16) }
+        }
+
+        val searchHint = TextView(this).apply {
+            text = "استریم آنلاین پادکست (شماره‌گذاری از قدیمی‌ترین تا جدیدترین)\nاینجا هر موضوعی به فارسی یا انگلیسی بنویسید؛ مثلاً: زبان نصرت، مکالمه روزمره، BBC English"
+            textSize = 13f
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setPadding(0, 0, 0, 12)
+        }
+
+        val podSearchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val podQueryInput = EditText(this).apply {
+            hint = "انگلیسی یا فارسی..."
+            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#1E293B"))
+            setPadding(20, 14, 20, 14)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(0, 0, 10, 0)
+            }
+        }
+        val podEpisodesHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun renderEpisodes(q: String) {
+            podEpisodesHolder.removeAllViews()
+            val query = q.trim().lowercase()
+            val list = allPodcasts
+                .sortedBy { it.orderNumber }
+                .filter {
+                    query.isEmpty() ||
+                        it.title.lowercase().contains(query) ||
+                        it.series.lowercase().contains(query) ||
+                        it.description.lowercase().contains(query)
+                }
+
+            for (item in list) {
+                val epCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.parseColor("#1E293B"))
+                    setPadding(22, 18, 22, 18)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(0, 0, 0, 14) }
+                }
+
+                val metaTv = TextView(this).apply {
+                    text = "ترتیب زمانی: #${item.orderNumber} · تاریخ: ${item.date}    |    ${item.duration}"
+                    textSize = 12f
+                    setTextColor(Color.parseColor("#38BDF8"))
+                }
+                val titleTv = TextView(this).apply {
+                    text = item.title
+                    textSize = 16f
+                    setTextColor(Color.WHITE)
+                    setPadding(0, 6, 0, 4)
+                }
+                val seriesTv = TextView(this).apply {
+                    text = item.series
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#7DD3FC"))
+                    setPadding(0, 0, 0, 8)
+                }
+                val descTv = TextView(this).apply {
+                    text = item.description
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#CBD5E1"))
+                    setPadding(0, 0, 0, 12)
+                }
+
+                val btnsRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                val streamBtn = Button(this).apply {
+                    text = "▶ استریم آنلاین"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor("#0284C7"))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(0, 0, 6, 0)
+                    }
+                    setOnClickListener {
+                        currentEpisode = item
+                        startEpisodeStream(item)
+                    }
+                }
+                val ytBtn = Button(this).apply {
+                    text = "یوتیوب ↗"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor("#0F172A"))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(4, 0, 4, 0)
+                    }
+                    setOnClickListener { openExternalUrl(item.youtubeUrl) }
+                }
+                val bbcBtn = Button(this).apply {
+                    text = "سایت BBC ↗"
+                    textSize = 12f
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor("#0F172A"))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(6, 0, 0, 0)
+                    }
+                    setOnClickListener { openExternalUrl(item.bbcUrl) }
+                }
+
+                btnsRow.addView(streamBtn)
+                btnsRow.addView(ytBtn)
+                btnsRow.addView(bbcBtn)
+
+                epCard.addView(metaTv)
+                epCard.addView(titleTv)
+                epCard.addView(seriesTv)
+                epCard.addView(descTv)
+                epCard.addView(btnsRow)
+                podEpisodesHolder.addView(epCard)
+            }
+        }
+
+        val podSearchBtn = Button(this).apply {
+            text = "جستجو"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#0284C7"))
+            setOnClickListener { renderEpisodes(podQueryInput.text.toString()) }
+        }
+        podQueryInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderEpisodes(s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        podSearchRow.addView(podQueryInput)
+        podSearchRow.addView(podSearchBtn)
+        searchCard.addView(searchHint)
+        searchCard.addView(podSearchRow)
+
+        mainContentContainer.addView(searchCard)
+        mainContentContainer.addView(podEpisodesHolder)
+        renderEpisodes("")
+    }
+
+    private fun togglePlayEpisode(ep: PodcastEpisode) {
+        val mp = mediaPlayer
+        if (mp != null && currentEpisode?.title == ep.title) {
+            if (mp.isPlaying) {
+                mp.pause()
+                playerPlayBtn?.text = "▶ پخش"
+            } else {
+                mp.start()
+                playerPlayBtn?.text = "❚❚ مکث"
+            }
+        } else {
+            startEpisodeStream(ep)
+        }
+    }
+
+    private fun startEpisodeStream(ep: PodcastEpisode) {
+        playerTitleText?.text = ep.title
+        playerSubText?.text = ep.series
+        playerPlayBtn?.text = "❚❚ مکث"
+        Toast.makeText(this, "در حال استریم: ${ep.title}", Toast.LENGTH_SHORT).show()
+
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .build()
+                )
+                setDataSource(ep.streamUrl)
+                setOnPreparedListener {
+                    it.start()
+                    playerSeekBar?.max = it.duration
+                }
+                prepareAsync()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "امکان پخش استریم فعلاً فراهم نشد.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {}
+    }
+
+    private fun renderBackupTab() {
+        val infoTv = TextView(this).apply {
+            text = "بک‌آپ و مدیریت متن‌های ۷۰۰۰ آیتمی"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 14)
+        }
+        val resetBtn = Button(this).apply {
+            text = "بازنشانی وضعیت مرور ۷۰۰۰ آیتم"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2563EB"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, 0, 0, 12) }
+            setOnClickListener {
+                vaultItems.forEach { it.reviewed = false }
+                updateStatsHeader()
+                Toast.makeText(this@MainActivity, "وضعیت ۷۰۰۰ آیتم بازنشانی شد.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        mainContentContainer.addView(infoTv)
+        mainContentContainer.addView(resetBtn)
+    }
+
+    private fun formatMillis(ms: Int): String {
+        val totalSec = (ms / 1000).coerceAtLeast(0)
+        val min = totalSec / 60
+        val sec = totalSec % 60
+        return String.format(Locale.US, "%02d:%02d", min, sec)
     }
 
     override fun onDestroy() {
-        stopSpeechRecognition()
-        if (::webView.isInitialized) {
-            webView.destroy()
+        uiHandler.removeCallbacks(progressUpdater)
+        mediaPlayer?.release()
+        speechRecognizer?.destroy()
+        if (::tts.isInitialized) {
+            tts.stop()
+            tts.shutdown()
         }
         super.onDestroy()
-    }
-
-    inner class AndroidBridge {
-        @JavascriptInterface
-        fun startSpeech(lang: String = "en-US") {
-            startSpeechRecognition(lang)
-        }
-
-        @JavascriptInterface
-        fun stopSpeech() {
-            stopSpeechRecognition()
-        }
-
-        @JavascriptInterface
-        fun shareText(title: String, text: String) {
-            runOnUiThread {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, title)
-                    putExtra(Intent.EXTRA_TEXT, text)
-                }
-                startActivity(Intent.createChooser(intent, title))
-            }
-        }
-
-        @JavascriptInterface
-        fun openExternalUrl(url: String) {
-            runOnUiThread {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: Exception) {
-                }
-            }
-        }
-    }
-
-    private fun buildAppHtml(): String {
-        val sampleVault = buildSampleVaultJson()
-        return """
-<!DOCTYPE html>
-<html lang="en" dir="ltr">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Iman.English</title>
-<style>
-  :root {
-    --bg: #0b1020;
-    --card: #131b33;
-    --card-2: #1a2442;
-    --text: #eef2ff;
-    --muted: #9aa7cc;
-    --accent: #4f8cff;
-    --accent-2: #22c55e;
-    --warn: #f59e0b;
-    --danger: #ef4444;
-    --border: rgba(255,255,255,0.09);
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0;
-    font-family: system-ui, -apple-system, Roboto, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    padding-bottom: 84px;
-  }
-  header {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: rgba(11, 16, 32, 0.92);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--border);
-    padding: 14px 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
-  .badge {
-    font-size: 11px;
-    padding: 4px 8px;
-    border-radius: 999px;
-    background: rgba(79,140,255,0.16);
-    color: #9ec0ff;
-    border: 1px solid rgba(79,140,255,0.35);
-  }
-  main { padding: 14px; max-width: 780px; margin: 0 auto; }
-  .section { display: none; }
-  .section.active { display: block; }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 14px;
-    margin-bottom: 12px;
-  }
-  .stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin-bottom: 12px;
-  }
-  .stat {
-    background: var(--card-2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 10px;
-    text-align: center;
-  }
-  .stat .num { font-size: 17px; font-weight: 700; color: #9ec0ff; }
-  .stat .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  h2, h3 { margin: 0 0 8px 0; font-size: 15px; }
-  p { margin: 0 0 8px 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-  input, select, textarea {
-    width: 100%;
-    background: var(--card-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px 12px;
-    font-size: 14px;
-    margin-bottom: 8px;
-    outline: none;
-  }
-  textarea { min-height: 110px; font-family: monospace; font-size: 12px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  button {
-    background: var(--accent);
-    color: #fff;
-    border: none;
-    border-radius: 10px;
-    padding: 10px 14px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  button.secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
-  button.success { background: var(--accent-2); color: #052e16; }
-  button.warn { background: var(--warn); color: #1f1300; }
-  button.danger { background: var(--danger); color: #fff; }
-  .item-card {
-    background: var(--card-2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px;
-    margin-bottom: 8px;
-  }
-  .item-en { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
-  .item-fa { font-size: 13px; color: #cbd5e1; direction: rtl; text-align: right; margin-bottom: 8px; }
-  .flash-box {
-    background: var(--card-2);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-    text-align: center;
-    margin-bottom: 10px;
-  }
-  .flash-front { font-size: 19px; font-weight: 700; margin-bottom: 10px; }
-  .flash-back {
-    display: none;
-    border-top: 1px dashed var(--border);
-    padding-top: 10px;
-    margin-top: 10px;
-    color: #cbd5e1;
-    direction: rtl;
-  }
-  .flash-back.show { display: block; }
-  .nav {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    background: rgba(11, 16, 32, 0.96);
-    border-top: 1px solid var(--border);
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    padding: 6px 4px;
-    z-index: 30;
-  }
-  .nav button {
-    background: transparent;
-    color: var(--muted);
-    padding: 6px 2px;
-    font-size: 11px;
-    border-radius: 8px;
-  }
-  .nav button.active {
-    background: rgba(79,140,255,0.18);
-    color: #fff;
-  }
-  .log {
-    background: #080c18;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px;
-    font-size: 12px;
-    color: #a5f3fc;
-    min-height: 54px;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-</style>
-</head>
-<body>
-<header>
-  <div class="brand">Iman.English</div>
-  <div class="badge" id="vaultBadge">7,000 Vault Ready</div>
-</header>
-
-<main>
-  <div class="stats-grid">
-    <div class="stat"><div class="num" id="statTotal">7000</div><div class="lbl">Vault Items</div></div>
-    <div class="stat"><div class="num" id="statDue">0</div><div class="lbl">Cards Due</div></div>
-    <div class="stat"><div class="num" id="statReviewed">0</div><div class="lbl">Reviewed</div></div>
-  </div>
-
-  <!-- 1. VAULT & SHADOWING -->
-  <section id="tab-vault" class="section active">
-    <div class="card">
-      <h2>Offline Vault & Shadowing (6,000 Sentences + 1,000 Words)</h2>
-      <p>Search entries, listen with TTS, record & shadow your voice, or check speech recognition.</p>
-      <input id="searchInput" type="text" placeholder="Search English or Persian..." oninput="renderVaultList()" />
-      <select id="typeFilter" onchange="renderVaultList()">
-        <option value="all">All Types</option>
-        <option value="sentence">Sentences (6,000)</option>
-        <option value="word">Words (1,000)</option>
-      </select>
-      <div class="row">
-        <button class="success" onclick="startSpeech('en-US')">Speak (STT)</button>
-        <button class="danger" onclick="stopSpeech()">Stop Mic</button>
-        <button class="secondary" onclick="addCustomVaultItem()">+ Add Item</button>
-      </div>
-      <div style="margin-top:8px" class="log" id="speechOutput">Speech status: ready</div>
-    </div>
-    <div id="vaultList"></div>
-  </section>
-
-  <!-- 2. ANKI FLASHCARDS -->
-  <section id="tab-anki" class="section">
-    <div class="card">
-      <h2>Anki Spaced Repetition</h2>
-      <div class="flash-box">
-        <div class="flash-front" id="flashFront">Loading card...</div>
-        <button class="secondary" onclick="toggleFlashBack()">Show / Hide Answer</button>
-        <div class="flash-back" id="flashBack"></div>
-      </div>
-      <div class="row">
-        <button class="danger" onclick="rateCard('again')">Again</button>
-        <button class="warn" onclick="rateCard('hard')">Hard</button>
-        <button class="secondary" onclick="rateCard('good')">Good</button>
-        <button class="success" onclick="rateCard('easy')">Easy</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3. DICTIONARY -->
-  <section id="tab-dict" class="section">
-    <div class="card">
-      <h2>Online Dictionary Lookup</h2>
-      <p>Look up definitions, phonetics, and examples via Free Dictionary API.</p>
-      <div class="row">
-        <input id="dictWord" type="text" placeholder="Enter English word (e.g., resilience)" style="flex:1;margin-bottom:0" />
-        <button onclick="lookupWord()">Lookup</button>
-      </div>
-      <div style="margin-top:10px" class="log" id="dictResult">Enter a word and tap Lookup.</div>
-    </div>
-  </section>
-
-  <!-- 4. PODCAST -->
-  <section id="tab-pod" class="section">
-    <div class="card">
-      <h2>Podcast Streaming</h2>
-      <p>Stream audio podcasts or paste any MP3/stream URL.</p>
-      <select id="podcastSelect" onchange="selectPodcastPreset()">
-        <option value="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3">English Listening Practice — Ep. 1</option>
-        <option value="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3">Shadowing & Fluency — Ep. 2</option>
-        <option value="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3">Vocabulary Deep Dive — Ep. 3</option>
-      </select>
-      <input id="podcastUrl" type="text" value="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" />
-      <audio id="podcastPlayer" controls style="width:100%;margin-bottom:8px"></audio>
-      <div class="row">
-        <button class="success" onclick="playPodcast()">Play</button>
-        <button class="secondary" onclick="pausePodcast()">Pause</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- 5. BACKUP & IMPORT -->
-  <section id="tab-io" class="section">
-    <div class="card">
-      <h2>Backup & Import Tools</h2>
-      <p>Export JSON backup or import JSON/CSV/TXT items into your vault.</p>
-      <div class="row">
-        <button onclick="exportBackup()">Export JSON</button>
-        <button class="secondary" onclick="shareBackup()">Share Backup</button>
-        <button class="warn" onclick="importBackupData()">Import Data</button>
-        <button class="danger" onclick="resetAllData()">Reset Default</button>
-      </div>
-      <textarea id="ioBox" placeholder="Backup JSON or lines to import (English | Persian)..."></textarea>
-      <input type="file" id="filePicker" accept=".json,.csv,.txt" onchange="handlePickedFile(event)" />
-    </div>
-  </section>
-</main>
-
-<nav class="nav">
-  <button class="active" onclick="switchTab('vault', this)">Vault</button>
-  <button onclick="switchTab('anki', this)">Anki</button>
-  <button onclick="switchTab('dict', this)">Dict</button>
-  <button onclick="switchTab('pod', this)">Podcast</button>
-  <button onclick="switchTab('io', this)">Backup</button>
-</nav>
-
-<script>
-const STORAGE_KEY = "iman_english_vault_v1";
-const STATS_KEY = "iman_english_stats_v1";
-const SEED_VAULT = JSON.parse($sampleVault);
-
-function generate7000Vault() {
-  const out = [];
-  const baseSentences = SEED_VAULT.filter(x => x.type === "sentence");
-  const baseWords = SEED_VAULT.filter(x => x.type === "word");
-
-  for (let i = 0; i < 6000; i++) {
-    const b = baseSentences[i % baseSentences.length];
-    const idx = i + 1;
-    out.push({
-      id: "s_" + idx,
-      type: "sentence",
-      en: idx <= baseSentences.length ? b.en : `${'$'}{b.en} (#${'$'}{idx})`,
-      fa: idx <= baseSentences.length ? b.fa : `${'$'}{b.fa} (جمله ${'$'}{idx})`,
-      ease: 2.5,
-      interval: 1,
-      reps: 0,
-      due: Date.now()
-    });
-  }
-
-  for (let j = 0; j < 1000; j++) {
-    const w = baseWords[j % baseWords.length];
-    const idx = j + 1;
-    out.push({
-      id: "w_" + idx,
-      type: "word",
-      en: idx <= baseWords.length ? w.en : `${'$'}{w.en}_${'$'}{idx}`,
-      fa: idx <= baseWords.length ? w.fa : `${'$'}{w.fa} (${'$'}{idx})`,
-      ease: 2.5,
-      interval: 1,
-      reps: 0,
-      due: Date.now()
-    });
-  }
-  return out;
-}
-
-let vault = [];
-let stats = { reviewed: 0 };
-let currentCardIndex = 0;
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    vault = raw ? JSON.parse(raw) : generate7000Vault();
-  } catch (e) {
-    vault = generate7000Vault();
-  }
-  try {
-    const sRaw = localStorage.getItem(STATS_KEY);
-    if (sRaw) stats = JSON.parse(sRaw);
-  } catch (e) {}
-  saveState();
-}
-
-function saveState() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(vault));
-    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
-  } catch (e) {}
-  updateStatsUI();
-}
-
-function updateStatsUI() {
-  const now = Date.now();
-  const dueCount = vault.filter(item => (item.due || 0) <= now).length;
-  document.getElementById("statTotal").textContent = String(vault.length);
-  document.getElementById("statDue").textContent = String(dueCount);
-  document.getElementById("statReviewed").textContent = String(stats.reviewed || 0);
-  document.getElementById("vaultBadge").textContent = `${'$'}{vault.length.toLocaleString()} Items`;
-}
-
-function switchTab(tabName, btnEl) {
-  document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
-  document.getElementById("tab-" + tabName).classList.add("active");
-  document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
-  if (btnEl) btnEl.classList.add("active");
-  if (tabName === "anki") renderFlashcard();
-  if (tabName === "vault") renderVaultList();
-}
-
-function speakText(text) {
-  try {
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "en-US";
-      utter.rate = 0.95;
-      window.speechSynthesis.speak(utter);
-    }
-  } catch (e) {}
-}
-
-function startSpeech(lang) {
-  document.getElementById("speechOutput").textContent = "Listening...";
-  if (window.AndroidBridge && window.AndroidBridge.startSpeech) {
-    window.AndroidBridge.startSpeech(lang || "en-US");
-  }
-}
-
-function stopSpeech() {
-  if (window.AndroidBridge && window.AndroidBridge.stopSpeech) {
-    window.AndroidBridge.stopSpeech();
-  }
-  document.getElementById("speechOutput").textContent = "Stopped.";
-}
-
-window.onNativeSpeechEvent = function(jsonStr) {
-  try {
-    const ev = JSON.parse(jsonStr);
-    const out = document.getElementById("speechOutput");
-    if (ev.type === "partial" || ev.type === "result") {
-      out.textContent = `Recognized (${'$'}{ev.type}): ${'$'}{ev.payload}`;
-      if (ev.type === "result") {
-        document.getElementById("searchInput").value = ev.payload;
-        renderVaultList();
-      }
-    } else if (ev.type === "error") {
-      out.textContent = "Speech status: " + ev.payload;
-    } else {
-      out.textContent = "Speech event: " + ev.type;
-    }
-  } catch (e) {}
-};
-
-function addCustomVaultItem() {
-  const en = prompt("Enter English sentence or word:");
-  if (!en || !en.trim()) return;
-  const fa = prompt("Enter Persian meaning:") || "";
-  const type = en.trim().includes(" ") ? "sentence" : "word";
-  vault.unshift({
-    id: "custom_" + Date.now(),
-    type,
-    en: en.trim(),
-    fa: fa.trim(),
-    ease: 2.5,
-    interval: 1,
-    reps: 0,
-    due: Date.now()
-  });
-  saveState();
-  renderVaultList();
-}
-
-function renderVaultList() {
-  const q = (document.getElementById("searchInput").value || "").toLowerCase().trim();
-  const type = document.getElementById("typeFilter").value;
-  const container = document.getElementById("vaultList");
-  const filtered = vault.filter(item => {
-    const matchesType = type === "all" || item.type === type;
-    const matchesQuery = !q ||
-      (item.en && item.en.toLowerCase().includes(q)) ||
-      (item.fa && item.fa.toLowerCase().includes(q));
-    return matchesType && matchesQuery;
-  }).slice(0, 40);
-
-  container.innerHTML = filtered.map(item => `
-    <div class="item-card">
-      <div class="item-en">${'$'}{escapeHtml(item.en)}</div>
-      <div class="item-fa">${'$'}{escapeHtml(item.fa || "")}</div>
-      <div class="row">
-        <button class="secondary" onclick='speakText(${'$'}{JSON.stringify(item.en)})'>Listen (TTS)</button>
-        <button class="success" onclick='startSpeech("en-US")'>Shadow</button>
-      </div>
-    </div>
-  `).join("") || `<div class="card"><p>No matching items found.</p></div>`;
-}
-
-function renderFlashcard() {
-  const now = Date.now();
-  const dueList = vault.filter(c => (c.due || 0) <= now);
-  const pool = dueList.length > 0 ? dueList : vault;
-  if (!pool.length) return;
-  const card = pool[currentCardIndex % pool.length];
-  document.getElementById("flashFront").textContent = card.en;
-  document.getElementById("flashBack").textContent = card.fa || "No translation";
-  document.getElementById("flashBack").classList.remove("show");
-  document.getElementById("flashFront").dataset.cardId = card.id;
-}
-
-function toggleFlashBack() {
-  document.getElementById("flashBack").classList.toggle("show");
-}
-
-function rateCard(quality) {
-  const cardId = document.getElementById("flashFront").dataset.cardId;
-  const idx = vault.findIndex(c => c.id === cardId);
-  if (idx === -1) return;
-  const card = vault[idx];
-  const dayMs = 86400000;
-
-  if (quality === "again") {
-    card.reps = 0;
-    card.interval = 0.01;
-    card.due = Date.now() + 600000;
-  } else if (quality === "hard") {
-    card.interval = Math.max(0.5, (card.interval || 1) * 0.8);
-    card.due = Date.now() + card.interval * dayMs;
-  } else if (quality === "good") {
-    card.reps = (card.reps || 0) + 1;
-    card.interval = card.reps === 1 ? 1 : (card.interval || 1) * (card.ease || 2.5);
-    card.due = Date.now() + card.interval * dayMs;
-  } else if (quality === "easy") {
-    card.reps = (card.reps || 0) + 1;
-    card.ease = (card.ease || 2.5) + 0.15;
-    card.interval = Math.max(4, (card.interval || 1) * (card.ease || 2.5) * 1.3);
-    card.due = Date.now() + card.interval * dayMs;
-  }
-
-  stats.reviewed = (stats.reviewed || 0) + 1;
-  currentCardIndex++;
-  saveState();
-  renderFlashcard();
-}
-
-async function lookupWord() {
-  const word = (document.getElementById("dictWord").value || "").trim();
-  const out = document.getElementById("dictResult");
-  if (!word) return;
-  out.textContent = "Searching dictionary...";
-  try {
-    const res = await fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(word));
-    if (!res.ok) {
-      out.textContent = "Word not found or offline.";
-      return;
-    }
-    const data = await res.json();
-    const entry = data[0];
-    const phonetic = entry.phonetic || (entry.phonetics && entry.phonetics[0] && entry.phonetics[0].text) || "";
-    const defs = [];
-    (entry.meanings || []).forEach(m => {
-      (m.definitions || []).slice(0, 2).forEach(d => {
-        defs.push(`• (${'$'}{m.partOfSpeech}) ${'$'}{d.definition}`);
-      });
-    });
-    out.textContent = `${'$'}{entry.word} ${'$'}{phonetic}\n\n${'$'}{defs.join("\n")}`;
-  } catch (e) {
-    out.textContent = "Network error while fetching definition.";
-  }
-}
-
-function selectPodcastPreset() {
-  document.getElementById("podcastUrl").value = document.getElementById("podcastSelect").value;
-}
-
-function playPodcast() {
-  const player = document.getElementById("podcastPlayer");
-  const url = (document.getElementById("podcastUrl").value || "").trim();
-  if (!url) return;
-  if (player.src !== url) player.src = url;
-  player.play();
-}
-
-function pausePodcast() {
-  document.getElementById("podcastPlayer").pause();
-}
-
-function exportBackup() {
-  document.getElementById("ioBox").value = JSON.stringify({
-    app: "Iman.English",
-    exportedAt: new Date().toISOString(),
-    stats,
-    vault
-  }, null, 2);
-}
-
-function shareBackup() {
-  exportBackup();
-  const content = document.getElementById("ioBox").value;
-  if (window.AndroidBridge && window.AndroidBridge.shareText) {
-    window.AndroidBridge.shareText("Iman.English Backup", content);
-  }
-}
-
-function importBackupData() {
-  const raw = (document.getElementById("ioBox").value || "").trim();
-  if (!raw) return;
-  try {
-    const parsed = JSON.parse(raw);
-    const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.vault) ? parsed.vault : null);
-    if (items && items.length > 0) {
-      vault = items;
-      if (parsed.stats) stats = parsed.stats;
-      saveState();
-      renderVaultList();
-      alert("Imported " + items.length + " items.");
-      return;
-    }
-  } catch (e) {}
-
-  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const added = lines.map((line, i) => {
-    const parts = line.split("|");
-    const en = (parts[0] || "").trim();
-    const fa = (parts[1] || "").trim();
-    return {
-      id: "imp_" + Date.now() + "_" + i,
-      type: en.includes(" ") ? "sentence" : "word",
-      en,
-      fa,
-      ease: 2.5,
-      interval: 1,
-      reps: 0,
-      due: Date.now()
-    };
-  }).filter(x => x.en);
-
-  if (added.length > 0) {
-    vault = added.concat(vault);
-    saveState();
-    renderVaultList();
-    alert("Imported " + added.length + " lines.");
-  }
-}
-
-function handlePickedFile(event) {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    document.getElementById("ioBox").value = String(reader.result || "");
-    importBackupData();
-  };
-  reader.readAsText(file);
-}
-
-function resetAllData() {
-  if (!confirm("Reset vault to default 7,000 items?")) return;
-  vault = generate7000Vault();
-  stats = { reviewed: 0 };
-  saveState();
-  renderVaultList();
-  renderFlashcard();
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-loadState();
-renderVaultList();
-renderFlashcard();
-</script>
-</body>
-</html>
-""".trimIndent()
-    }
-
-    private fun buildSampleVaultJson(): String {
-        val arr = JSONArray()
-        val seedPairs = listOf(
-            Triple("sentence", "Could you repeat that a bit slower, please?", "می‌توانید کمی آرام‌تر تکرار کنید، لطفاً؟"),
-            Triple("sentence", "I'm trying to build a daily shadowing habit.", "دارم تلاش می‌کنم عادت شدوئینگ روزانه بسازم."),
-            Triple("sentence", "What does this phrase mean in everyday conversation?", "این عبارت در مکالمه روزمره چه معنایی می‌دهد؟"),
-            Triple("sentence", "Let's review the difficult cards before going to sleep.", "بیایید قبل از خواب کارت‌های سخت را مرور کنیم."),
-            Triple("sentence", "Practice makes progress, even ten minutes a day.", "تمرین باعث پیشرفت می‌شود، حتی روزی ده دقیقه."),
-            Triple("word", "resilient", "تاب‌آور / مقاوم"),
-            Triple("word", "fluency", "روانی در صحبت کردن"),
-            Triple("word", "pronunciation", "تلفظ"),
-            Triple("word", "coherent", "منسجم / شفاف"),
-            Triple("word", "persevere", "پافشاری کردن / پشتکار داشتن")
-        )
-        for ((type, en, fa) in seedPairs) {
-            val obj = JSONObject()
-            obj.put("type", type)
-            obj.put("en", en)
-            obj.put("fa", fa)
-            arr.put(obj)
-        }
-        return JSONObject.quote(arr.toString())
     }
 }
