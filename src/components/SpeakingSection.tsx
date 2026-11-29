@@ -83,4 +83,42 @@ export const SpeakingSection: React.FC = () => {
         <button
           type="button"
           onClick={() => handleSpeak(current.english)}
-          className="flex-1 py-2 px-3 rounded-lg bg-gray-100 hover:bg-gray-
+          className="flex-1 py-2 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 text-sm font-medium flex items-center justify-center gap-2 transition-colors"
+        >
+          <Volume2 className="w-4 h-4" />
+          شنیدن تلفظ
+        </button>
+
+        <button
+          type="button"
+          onClick={handleRecordToggle}
+          className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+            isRecording
+              ? 'bg-red-500 text-white animate-pulse'
+              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+          }`}
+        >
+          {isRecording ? <>در حال ضبط...</> : <>ضبط صدای شما</>}
+        </button>
+      </div>
+
+      {feedback && (
+        <div className="p-3 rounded-lg bg-green-50 border border-green-200 flex items-start gap-2 text-green-800 text-sm">
+          <CheckCircle className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
+          <p>{feedback}</p>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={handleNext}
+        className="w-full py-2 px-3 rounded-lg border border-gray-300 hover:bg-gray-50 text-gray-700 text-sm font-medium flex items-center justify-center gap-2 transition-colors"
+      >
+        <RefreshCw className="w-4 h-4" />
+        عبارت بعدی
+      </button>
+    </section>
+  );
+};
+
+export default SpeakingSection;
